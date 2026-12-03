@@ -36,6 +36,45 @@ describe('reef', () => {
     expect(getThemeFactory('reef')().id).toBe('reef');
   });
 
+  it('label text size eases with the reef radius when a project grows (no jump)', () => {
+    const theme = createReefTheme();
+    theme.init(createTestEnv());
+    theme.resize(makeViewport(2560, 1440, 2));
+    const builder = createSceneBuilder();
+    const mk = (id: string, state: Agent['state']): Agent => ({
+      id, source: 'claude-code', name: id === 'a0' ? 'Huvudagenten' : id, project: 'shop-api', cwd: '/x/shop-api', kind: 'interactive',
+      state, parked: false, hasProcess: true, subagents: [], startedAt: START, lastActivityAt: START,
+    });
+    const few = [mk('a0', 'working'), mk('a1', 'working')];
+    const many = [...few, ...Array.from({ length: 10 }, (_, i) => mk(`b${i}`, i % 2 ? 'working' : 'idle'))];
+    const sizes: number[] = [];
+    for (let frame = 0; frame < 240; frame++) {
+      const now = START + frame * 33;
+      const scene = builder.build({ at: now, agents: frame < 90 ? few : many }, false, now);
+      const base = createRecordingContext();
+      let px = NaN;
+      const g = new Proxy(base, {
+        get(t, k) {
+          if (k === 'fillText') return (s: string, x: number, y: number) => {
+            if (s === 'Huvudagenten') px = Number(/(\d+(?:\.\d+)?)px/.exec(String(base.font))?.[1]);
+            base.fillText(s, x, y);
+          };
+          return Reflect.get(t, k);
+        },
+        set(t, k, v) { return Reflect.set(t, k, v); },
+      });
+      theme.update(scene, 1 / 30);
+      theme.render(g, scene, frame / 30);
+      if (frame >= 60) sizes.push(px);
+    }
+    expect(sizes.every(Number.isFinite)).toBe(true);
+    const total = Math.abs(sizes[sizes.length - 1] - sizes[0]);
+    expect(total).toBeGreaterThan(0.5);   // the radius really changed
+    let maxStep = 0;
+    for (let i = 1; i < sizes.length; i++) maxStep = Math.max(maxStep, Math.abs(sizes[i] - sizes[i - 1]));
+    expect(maxStep).toBeLessThan(total * 0.2);
+  });
+
   for (const [name, vp] of Object.entries(VIEWPORTS)) {
     it(`column order (sim 24, ${name})`, () => {
       const v = makeViewport(vp.w, vp.h, vp.dpr);

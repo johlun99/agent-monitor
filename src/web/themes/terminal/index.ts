@@ -1,5 +1,6 @@
 import type { Point, Rect } from '../../layout/geom.js';
 import type { Viewport } from '../../layout/viewport.js';
+import { trackParked } from '../shared/look.js';
 import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
@@ -155,6 +156,7 @@ export function createTerminalTheme(): TerminalTheme {
           labelsDirty = true;
         }
         nd.seen = frame;
+        trackParked(nd.park, a.parked, scene.now);
         const at = a.activity?.at;
         if (at !== undefined && at !== nd.lastAt) nd.toolT = clockS;
         nd.lastAt = at;

@@ -115,3 +115,16 @@ export function drawSeaLabel(
     drawOutlinedText(g, l.task, cx, top + lineH + fs * 0.95);
   }
 }
+
+/**
+ * drawSeaLabel while the agent's look cross-fades (`blend` 0..1 from `prevLook` to `look`): both colours, so the
+ * label never changes colour in one frame. Settled, or with the same look on both sides, it is one plain draw.
+ */
+export function drawSeaLabelBlend(
+  g: CanvasRenderingContext2D, l: SeaLabel, x: number, y: number, look: SeaLabelLook, prevLook: SeaLabelLook, blend: number,
+  alpha: number, fs: number, v: Viewport,
+): void {
+  if (blend >= 1 || prevLook === look) return drawSeaLabel(g, l, x, y, look, alpha, fs, v);
+  drawSeaLabel(g, l, x, y, prevLook, alpha * (1 - blend), fs, v);
+  drawSeaLabel(g, l, x, y, look, alpha * blend, fs, v);
+}

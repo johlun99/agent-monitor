@@ -4,7 +4,7 @@ import type { Trail } from '../shared/trail.js';
 export const BUBBLE_TRAIL = { cap: 32, spacing: 4.5, lifeMs: [650, 1000] as [number, number], maxPerFrame: 3 };
 
 /**
- * Small bubbles that rise, wobble and fade where the mouse went (Djuphavet and Revet). `rgb` is the ring colour
+ * Small bubbles that rise, wobble and fade where the mouse went (Djuphavet and Revet). `ring` is the ring colour
  * (any CSS colour); sizes scale with `s`. Sets `trail.drawn`.
  */
 export function drawBubbleTrail(g: CanvasRenderingContext2D, trail: Trail, now: number, s: number, ring: string): void {

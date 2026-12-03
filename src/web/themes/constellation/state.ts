@@ -1,5 +1,6 @@
 // Per-agent and per-project state of the constellation, and the rules that map agent states onto it.
 import type { SeaLabel } from '../deepsea/labels.js';
+import type { ParkMemo } from '../shared/look.js';
 import type { SceneAgent } from '../theme.js';
 import type { PlanetLook } from './glow.js';
 import type { Trail } from './planet.js';
@@ -21,8 +22,8 @@ export interface Planet extends SeaLabel {
   trailHead: string; trailTail: string;
   /** Frame number of the last update that saw this agent. */
   seen: number;
-  /** `parked` as it was before the latest state change. */
-  parked: boolean;
+  /** The parked flag over time, so the fresh waiting → parked flip cross-fades like a state change. */
+  park: ParkMemo;
 }
 
 /** A solar system (one project). Position and sizes ease towards `geo` so nothing jumps when the grid changes. */

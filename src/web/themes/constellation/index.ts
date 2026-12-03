@@ -1,6 +1,7 @@
 import type { Viewport } from '../../layout/viewport.js';
-import { drawSeaLabel, easeSeaLabel, newSeaLabel } from '../deepsea/labels.js';
+import { drawSeaLabelBlend, easeSeaLabel, newSeaLabel } from '../deepsea/labels.js';
 import { fadeAlpha } from '../shared/fade.js';
+import { lookBlend, newParkMemo, trackParked, type LookBlend } from '../shared/look.js';
 import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
@@ -17,11 +18,9 @@ import { drawSparkTrail, SPARK_TRAIL } from './sparks.js';
 
 export { hudParts } from './hud.js';
 
-const STATE_BLEND_MS = 900;
 /** Planets keep moving, so labels are re-placed often; their offsets ease, so this never jitters. */
 const LABEL_REFRESH_S = 0.25;
 const TAU = Math.PI * 2;
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 /** Planets in front of the sun are drawn a little larger, behind it a little smaller. */
 const DEPTH = 0.12;
 
@@ -54,6 +53,7 @@ export function createConstellationTheme(): ConstellationTheme {
   let frame = 0;
   let fs = 12;
   const draw: SceneAgent[] = [];
+  const fade: LookBlend = { blend: 1, prevState: 'idle', prevParked: false };   // reused by lookBlend
   const order = new Map<string, number>();
   const radii = new Float32Array(64);
 
@@ -110,14 +110,13 @@ export function createConstellationTheme(): ConstellationTheme {
         ...newSeaLabel(), project: a.project, hue: a.hue, phase, angle: slot.parkAngle ?? phase * 0.6283,
         speed: orbitSpeed(look, slot.k), orbit: slot.orbit, r: sys.planetR * LOOK_SCALE[look], x: sys.x, y: sys.y,
         trail: newTrail(), trailHead: `hsla(${Math.round(a.hue)} 100% 80% / 0.85)`, trailTail: `hsla(${Math.round(a.hue)} 100% 70% / 0)`,
-        seen: frame, parked: a.parked,
+        seen: frame, park: newParkMemo(a.parked),
       };
       planets.set(a.id, p);
       labelsDirty = true;
     }
     p.seen = frame;
-    // remember whether a settled waiting planet was parked, for the cross-fade when its state changes
-    if (now - a.stateChangedAt >= STATE_BLEND_MS) p.parked = a.parked;
+    trackParked(p.park, a.parked, now);
     const kSpeed = 1 - Math.exp(-1.5 * dt);
     const kOrbit = snap ? 1 : 1 - Math.exp(-1.6 * dt);
     if (slot) {
@@ -141,10 +140,10 @@ export function createConstellationTheme(): ConstellationTheme {
     const alpha = fadeAlpha(a, now);
     const r = p.r * (1 + DEPTH * Math.sin(p.angle));
     drawTrail(g, p.trail, p.x, p.y, r, p.trailHead, p.trailTail, alpha);
-    const blend = a.prevState !== undefined ? clamp01((now - a.stateChangedAt) / STATE_BLEND_MS) : 1;
-    if (blend < 1 && a.prevState) {
-      // cross-fade from the previous look so a state change never snaps
-      const prev: PlanetLook = lookOf({ state: a.prevState, parked: p.parked });
+    const { blend, prevState, prevParked } = lookBlend(a, p.park, now, fade);
+    if (blend < 1) {
+      // cross-fade from the previous look so a state change or the parked flip never snaps
+      const prev: PlanetLook = lookOf({ state: prevState, parked: prevParked });
       drawPlanet(g, glows, p.x, p.y, r, sys.x, sys.y, prev, p.hue, alpha * (1 - blend), t, p.phase);
     }
     drawPlanet(g, glows, p.x, p.y, r, sys.x, sys.y, lookOf(a), p.hue, alpha * blend, t, p.phase);
@@ -239,7 +238,8 @@ export function createConstellationTheme(): ConstellationTheme {
       for (const sys of systems.values()) drawProjectName(g, sys, fs);
       for (const a of draw) {
         const p = planets.get(a.id)!;
-        drawSeaLabel(g, p, p.x, p.y, lookOf(a), fadeAlpha(a, scene.now), fs, view);
+        const { blend, prevState, prevParked } = lookBlend(a, p.park, scene.now, fade);
+        drawSeaLabelBlend(g, p, p.x, p.y, lookOf(a), lookOf({ state: prevState, parked: prevParked }), blend, fadeAlpha(a, scene.now), fs, view);
       }
       g.globalAlpha = 1;
       g.globalCompositeOperation = 'source-over';

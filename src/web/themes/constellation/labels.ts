@@ -12,8 +12,8 @@ import { SYSTEM_TILT } from './system.js';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** Labels: waiting always visible with its question; parked last so they never crowd anything out. */
-const PRIORITY: Record<PlanetLook, number> = { waiting: 100, working: 50, idle: 30, parked: 20 };
+/** Labels: waiting (fresh first, then parked) always visible with its question (`ALWAYS_VISIBLE_PRIORITY` = 100). */
+const PRIORITY: Record<PlanetLook, number> = { waiting: 120, parked: 100, working: 50, idle: 30 };
 /** How far below (and above) the planet centre a label starts, in planet radii (waiting has rings). */
 const CLEAR: Record<PlanetLook, number> = { working: 1.5, waiting: 1.9, idle: 1.3, parked: 1.3 };
 

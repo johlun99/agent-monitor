@@ -2,12 +2,12 @@
 import type { Point } from '../../layout/geom.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { fadeAlpha } from '../shared/fade.js';
+import { lookBlend, newParkMemo, type LookBlend, type ParkMemo } from '../shared/look.js';
 import type { SceneAgent } from '../theme.js';
 import { drawLeader, drawNodeLabel, newNodeLabel, type LabelMetrics, type LabelStyle, type NodeLabel } from './labels.js';
 import { drawBranches, drawLink, drawMarker, type LinkStyle } from './network.js';
 import { clamp01, hashPhase, lookOf } from './style.js';
 
-const STATE_BLEND_MS = 900;
 const FLASH_MS = 700;
 
 export interface Node extends NodeLabel {
@@ -18,12 +18,14 @@ export interface Node extends NodeLabel {
   seen: number;
   /** `activity.at` last seen, and the theme clock (s) of the latest tool call. */
   lastAt: number | undefined; toolT: number;
+  /** The parked flag over time, so the fresh waiting → parked flip cross-fades like a state change. */
+  park: ParkMemo;
 }
 
 export function newNode(a: SceneAgent, at: Point | undefined, fallback: Point, frame: number): Node {
   return {
     ...newNodeLabel(), x: at?.x ?? fallback.x, y: at?.y ?? fallback.y, presence: at ? 1 : 0,
-    phase: hashPhase(a.id), seen: frame, lastAt: a.activity?.at, toolT: -Infinity,
+    phase: hashPhase(a.id), seen: frame, lastAt: a.activity?.at, toolT: -Infinity, park: newParkMemo(a.parked),
   };
 }
 
@@ -33,9 +35,9 @@ export interface NodeFrame {
   hub: Point; hubR: number; nodeR: number; metrics: LabelMetrics; view: Viewport; linkDash: number[];
 }
 
-/** 0..1 since the latest state change (1 when settled), for cross-fading the previous look. */
-const blendOf = (a: SceneAgent, now: number) =>
-  a.prevState !== undefined ? clamp01((now - a.stateChangedAt) / STATE_BLEND_MS) : 1;
+// the previous look and how far the current one has come in (state change or parked flip), reused per node
+const blend: LookBlend = { blend: 1, prevState: 'idle', prevParked: false };
+const prevLookOf = (b: LookBlend) => lookOf({ state: b.prevState, parked: b.prevParked });
 
 // reused for every node, so the passes allocate nothing per node
 const link: LinkStyle = { look: 'idle', hue: 0, alpha: 0, t: 0, phase: 0, sinceTool: Infinity };
@@ -47,18 +49,18 @@ export function drawLinks(g: CanvasRenderingContext2D, draw: readonly SceneAgent
   for (const a of draw) {
     const nd = nodes.get(a.id)!;
     const alpha = fadeAlpha(a, f.now) * nd.presence;
-    const blend = blendOf(a, f.now);
+    lookBlend(a, nd.park, f.now, blend);
     link.hue = a.hue;
     link.t = f.t;
     link.phase = nd.phase;
     link.sinceTool = f.clockS - nd.toolT;
-    if (blend < 1 && a.prevState) {
-      link.look = lookOf({ state: a.prevState, parked: false });
-      link.alpha = alpha * (1 - blend);
+    if (blend.blend < 1) {
+      link.look = prevLookOf(blend);
+      link.alpha = alpha * (1 - blend.blend);
       drawLink(g, f.hub, f.hubR, nd.x, nd.y, f.nodeR, link, f.linkDash, f.view.s);
     }
     link.look = lookOf(a);
-    link.alpha = alpha * blend;
+    link.alpha = alpha * blend.blend;
     drawLink(g, f.hub, f.hubR, nd.x, nd.y, f.nodeR, link, f.linkDash, f.view.s);
   }
   g.globalCompositeOperation = 'source-over';
@@ -70,12 +72,12 @@ export function drawBodies(g: CanvasRenderingContext2D, draw: readonly SceneAgen
     const nd = nodes.get(a.id)!;
     const alpha = fadeAlpha(a, f.now) * nd.presence;
     const look = lookOf(a);
-    const blend = blendOf(a, f.now);
+    lookBlend(a, nd.park, f.now, blend);
     drawBranches(g, nd.x, nd.y, f.nodeR, Math.atan2(nd.y - f.hub.y, nd.x - f.hub.x), a.subagents, look, a.hue, alpha, f.t);
-    if (blend < 1 && a.prevState) {
-      drawMarker(g, nd.x, nd.y, f.nodeR, lookOf({ state: a.prevState, parked: false }), a.hue, alpha * (1 - blend), f.t, nd.phase, Infinity);
+    if (blend.blend < 1) {
+      drawMarker(g, nd.x, nd.y, f.nodeR, prevLookOf(blend), a.hue, alpha * (1 - blend.blend), f.t, nd.phase, Infinity);
     }
-    drawMarker(g, nd.x, nd.y, f.nodeR, look, a.hue, alpha * blend, f.t, nd.phase, f.clockS - nd.toolT);
+    drawMarker(g, nd.x, nd.y, f.nodeR, look, a.hue, alpha * blend.blend, f.t, nd.phase, f.clockS - nd.toolT);
   }
 }
 
@@ -84,9 +86,12 @@ export function drawLabels(g: CanvasRenderingContext2D, draw: readonly SceneAgen
   for (let pass = 0; pass < 2; pass++) {
     for (const a of draw) {
       const nd = nodes.get(a.id)!;
-      label.look = lookOf(a);
+      const alpha = fadeAlpha(a, f.now) * nd.presence;
+      const look = lookOf(a);
+      lookBlend(a, nd.park, f.now, blend);
+      const prev = prevLookOf(blend);
+      const fading = blend.blend < 1 && prev !== look;
       label.hue = a.hue;
-      label.alpha = fadeAlpha(a, f.now) * nd.presence;
       label.t = f.t;
       label.flash = a.prevState !== undefined ? clamp01(1 - (f.now - a.stateChangedAt) / FLASH_MS) : 0;
       label.nx = nd.x;
@@ -94,8 +99,13 @@ export function drawLabels(g: CanvasRenderingContext2D, draw: readonly SceneAgen
       label.nodeR = f.nodeR;
       label.viewW = f.view.w;
       label.viewH = f.view.h;
-      if (pass === 0) drawLeader(g, nd, f.metrics, nd.x, nd.y, label);
-      else drawNodeLabel(g, nd, f.metrics, nd.x, nd.y, label);
+      // while the look cross-fades, the previous one is drawn underneath, fading out (its colour never snaps)
+      for (let k = fading ? 0 : 1; k < 2; k++) {
+        label.look = k === 0 ? prev : look;
+        label.alpha = fading ? alpha * (k === 0 ? 1 - blend.blend : blend.blend) : alpha;
+        if (pass === 0) drawLeader(g, nd, f.metrics, nd.x, nd.y, label);
+        else drawNodeLabel(g, nd, f.metrics, nd.x, nd.y, label);
+      }
     }
   }
 }

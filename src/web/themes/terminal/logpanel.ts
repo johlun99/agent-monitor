@@ -45,6 +45,9 @@ export function createLogPanel(): LogPanel {
   let lastT = 0;
   let boxH = 0;            // eased PARKED box height (px)
   let parkedVisible = 0;   // rows with a > 0
+  /** Agents that are fresh waiting now: only their latest WAIT row is amber (amber is only for waiting). */
+  const waitingNow = new Set<string>();
+  const latestWait = new Set<string>();   // per draw: agents whose newest WAIT row has been drawn
 
   function cellsOf(L: LogLine, cols: number, nameCols: number, verbCols: number): Cells {
     let c = cells.get(L);
@@ -55,7 +58,7 @@ export function createLogPanel(): LogPanel {
       name: pad(cut(L.name, nameCols - 1), nameCols),
       verb: pad(cut(L.verb, verbCols), verbCols + 1),   // fixed width, so targets stay aligned (`Asana · get…`)
       target: cut(L.target, cols - (9 + nameCols + verbCols + 1)),
-      nameColor: L.kind === 'wait' ? AMBER : `hsla(${L.hue} 85% 66% / 0.95)`,
+      nameColor: `hsla(${L.hue} 85% 66% / 0.95)`,
     };
     cells.set(L, c);
     return c;
@@ -63,6 +66,8 @@ export function createLogPanel(): LogPanel {
 
   return {
     update(scene, dt) {
+      waitingNow.clear();
+      for (const a of scene.agents) if (a.state === 'waiting' && !a.parked && a.leavingSince === undefined) waitingNow.add(a.id);
       for (const r of parked.values()) r.on = false;
       for (const a of scene.agents) {
         if (!(a.state === 'waiting' && a.parked) || a.leavingSince !== undefined) continue;
@@ -147,8 +152,12 @@ export function createLogPanel(): LogPanel {
       g.rect(A.x + 1, top - fs * 0.2, A.w - 2, bottom - top + fs * 0.2);
       g.clip();
       g.font = `${fs}px ${MONO}`;
+      latestWait.clear();
       for (let k = 0; k < lines.length; k++) {
         const L = lines[lines.length - 1 - k];
+        // newest first: a WAIT row is amber only while it is its agent's latest and the agent still waits (fresh)
+        const wait = L.kind === 'wait' && waitingNow.has(L.agentId) && !latestWait.has(L.agentId);
+        if (L.kind === 'wait') latestWait.add(L.agentId);
         const y = cursorY - (k + 1) * lh + scroll;
         if (y < top - lh) break;
         if (y > bottom) continue;
@@ -157,7 +166,7 @@ export function createLogPanel(): LogPanel {
         const b = born.get(L);
         const fresh = b === undefined ? 0 : clamp(1 - (t - b) / FRESH_S, 0, 1);
         if (fresh > 0) {
-          g.fillStyle = L.kind === 'wait' ? `hsla(38 100% 62% / ${fresh * 0.14})` : phosphor(fresh * 0.12);
+          g.fillStyle = wait ? `hsla(38 100% 62% / ${fresh * 0.14})` : phosphor(fresh * 0.12);
           g.fillRect(A.x + 1, y, A.w - 2, lh);
         }
         const by = y + lh * 0.72;
@@ -165,12 +174,13 @@ export function createLogPanel(): LogPanel {
         g.fillStyle = phosphorDim(0.5);
         g.fillText(c.time, x, by);
         x += 9 * charW;
-        const wait = L.kind === 'wait';
         g.font = `600 ${fs}px ${MONO}`;
-        g.fillStyle = c.nameColor;
+        g.fillStyle = wait ? AMBER : c.nameColor;
         g.fillText(c.name, x, by);
         x += nameCols * charW;
-        g.fillStyle = wait ? AMBER : L.kind === 'tool' ? 'rgba(205,255,222,0.95)' : L.kind === 'done' || L.kind === 'exit' ? phosphorDim(0.55) : phosphor(0.85);
+        // an answered or parked WAIT row is history: dim, like DONE and EXIT
+        g.fillStyle = wait ? AMBER : L.kind === 'tool' ? 'rgba(205,255,222,0.95)'
+          : L.kind === 'done' || L.kind === 'exit' || L.kind === 'wait' ? phosphorDim(0.55) : phosphor(0.85);
         g.fillText(c.verb, x, by);
         g.font = `${fs}px ${MONO}`;
         x += (verbCols + 1) * charW;

@@ -5,11 +5,12 @@ import { createSeaBackground, type SeaBackground } from '../deepsea/background.j
 import { drawEmptyNotice, drawOfflineVeil, drawSeaHud } from '../deepsea/hud.js';
 import { drawJelly } from '../deepsea/jelly.js';
 import {
-  applySeaPlacement, drawSeaLabel, easeSeaLabel, jellyObstacle, measureSeaLabel, newSeaLabel, SEA_FONT, seaFontSize,
+  applySeaPlacement, drawSeaLabelBlend, easeSeaLabel, jellyObstacle, measureSeaLabel, newSeaLabel, SEA_FONT, seaFontSize,
   seaLabelAnchors, seaLabelBounds, seaLineHeights, type SeaLabel,
 } from '../deepsea/labels.js';
 import { fadeAlpha } from '../shared/fade.js';
 import { drawOutlinedText, placeWithFallback, taskText } from '../shared/labels.js';
+import { lookBlend, newParkMemo, trackParked, type LookBlend, type ParkMemo } from '../shared/look.js';
 import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
@@ -21,18 +22,16 @@ import { BUBBLE_TRAIL, drawBubbleTrail } from '../deepsea/bubbles.js';
 /** The trail's bubble rings: pale aqua, like the cursor. */
 const BUBBLE_RING = 'rgb(130,245,220)';
 
-const STATE_BLEND_MS = 900;
 /** How often labels are re-placed while nothing else changes (task texts change width). */
 const LABEL_REFRESH_S = 0.5;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const clamp01 = (v: number) => clamp(v, 0, 1);
 
 /** Bell radius per zone, relative to the project's base radius. */
 const ZONE_R: Record<ReefZone, number> = { waiting: 1.15, working: 1, idle: 0.85, parked: 0.8 };
 /** How much a jelly drifts around its spot: working swims, waiting hovers, resting ones barely move. */
 const ZONE_DRIFT: Record<ReefZone, number> = { waiting: 0.6, working: 1, idle: 0.2, parked: 0 };
-/** Labels: waiting always visible with its question; parked last so they never crowd anything out. */
-const ZONE_PRIORITY: Record<ReefZone, number> = { waiting: 100, working: 50, idle: 30, parked: 20 };
+/** Labels: waiting (fresh first, then parked) always visible with its question (`ALWAYS_VISIBLE_PRIORITY` = 100). */
+const ZONE_PRIORITY: Record<ReefZone, number> = { waiting: 120, parked: 100, working: 50, idle: 30 };
 /** Draw order, back to front. */
 const ZONE_ORDER: Record<ReefZone, number> = { idle: 0, parked: 1, working: 2, waiting: 3 };
 /** Thread strength per zone: faint for the resting ones. */
@@ -48,12 +47,12 @@ interface Body extends SeaLabel {
   x: number; y: number; r: number; phase: number;
   /** Drawn position this frame: x, y plus the drift. Labels hang from it. */
   dx: number; dy: number;
-  /** Label font size, from the project's radius at the last placement. */
+  /** Label font size, from the project's eased radius (`Reef.r`), so it eases with the jellies. */
   fs: number;
   /** Frame number of the last update that saw this agent. */
   seen: number;
-  /** `parked` as it was before the latest state change. */
-  parked: boolean;
+  /** The parked flag over time, so the fresh waiting → parked flip cross-fades like a state change. */
+  park: ParkMemo;
 }
 
 /** Per-project scenery state: the anemone and ledge ease to their cell. */
@@ -93,6 +92,7 @@ export function createReefTheme(): ReefTheme {
   let placedAt = -Infinity;
   let labelsDirty = true;
   const draw: SceneAgent[] = [];
+  const fade: LookBlend = { blend: 1, prevState: 'idle', prevParked: false };   // reused by lookBlend
   let frame = 0;
 
   function relayout(scene: Scene) {
@@ -107,6 +107,8 @@ export function createReefTheme(): ReefTheme {
   }
 
   const fontOf = (c: ReefCell) => seaFontSize(c.r, view.s);
+  /** The label font of an agent: from its reef's eased radius (the target radius only before the reef exists). */
+  const labelFontOf = (project: string, c: ReefCell) => seaFontSize(reefs.get(project)?.r ?? c.r, view.s);
 
   function placeAll(g: CanvasRenderingContext2D, scene: Scene) {
     const reqs: LabelRequest[] = [];
@@ -127,11 +129,10 @@ export function createReefTheme(): ReefTheme {
       const t = layout.targets.get(a.id);
       const c = layout.cells.get(a.project);
       if (!b || !t || !c) continue;
-      const fs = fontOf(c);
+      const fs = labelFontOf(a.project, c);
       const { lineH, taskH } = seaLineHeights(fs);
       const zone = zoneOf(a);
       const r = c.r * ZONE_R[zone];
-      b.fs = fs;
       fixed.push(jellyObstacle(t.x, t.y, r));
       const maxW = zone === 'waiting' ? clamp(c.w * 0.98, r * 4, fs * 24) : clamp(c.w * 0.5, r * 3.4, fs * 18);
       measureSeaLabel(g, b, a.name, taskText(a, scene.now), maxW, fs);
@@ -217,14 +218,13 @@ export function createReefTheme(): ReefTheme {
           b = {
             ...newSeaLabel(),
             x: sx, y: sy, dx: sx, dy: sy, r: c.r * ZONE_R[zoneOf(a)] * 0.6, phase: hashPhase(a.id),
-            fs: fontOf(c), seen: frame, parked: a.parked,
+            fs: fontOf(c), seen: frame, park: newParkMemo(a.parked),
           };
           bodies.set(a.id, b);
           labelsDirty = true;
         }
         b.seen = frame;
-        // remember whether a settled waiting jelly was parked, for the cross-fade when its state changes
-        if (scene.now - a.stateChangedAt >= STATE_BLEND_MS) b.parked = a.parked;
+        trackParked(b.park, a.parked, scene.now);
         if (c && tgt) {
           b.x += (tgt.x - b.x) * k;
           b.y += (tgt.y - b.y) * k;
@@ -294,11 +294,11 @@ export function createReefTheme(): ReefTheme {
         const b = bodies.get(a.id)!;
         const alpha = fadeAlpha(a, scene.now);
         const subs = a.subagents.reduce((n, sa) => n + (sa.active ? 1 : 0), 0);
-        const blend = a.prevState !== undefined ? clamp01((scene.now - a.stateChangedAt) / STATE_BLEND_MS) : 1;
-        if (blend < 1 && a.prevState) {
-          // cross-fade from the previous look so a state change never snaps
+        const { blend, prevState, prevParked } = lookBlend(a, b.park, scene.now, fade);
+        if (blend < 1) {
+          // cross-fade from the previous look so a state change or the parked flip never snaps
           drawJelly(g, b.dx, b.dy, b.r, {
-            hue: a.hue, state: a.prevState, parked: b.parked, subagents: 0, phase: b.phase, t, alpha: alpha * (1 - blend),
+            hue: a.hue, state: prevState, parked: prevParked, subagents: 0, phase: b.phase, t, alpha: alpha * (1 - blend),
           });
         }
         drawJelly(g, b.dx, b.dy, b.r, { hue: a.hue, state: a.state, parked: a.parked, subagents: subs, phase: b.phase, t, alpha: alpha * blend });
@@ -320,7 +320,10 @@ export function createReefTheme(): ReefTheme {
       }
       for (const a of draw) {
         const b = bodies.get(a.id)!;
-        drawSeaLabel(g, b, b.dx, b.dy, zoneOf(a), fadeAlpha(a, scene.now), b.fs, view);
+        const rf = reefs.get(a.project);
+        if (rf) b.fs = seaFontSize(rf.r, s);   // eases with the reef; never snaps when the project's radius changes
+        const { blend, prevState, prevParked } = lookBlend(a, b.park, scene.now, fade);
+        drawSeaLabelBlend(g, b, b.dx, b.dy, zoneOf(a), zoneOf({ state: prevState, parked: prevParked }), blend, fadeAlpha(a, scene.now), b.fs, view);
       }
       g.globalAlpha = 1;
 

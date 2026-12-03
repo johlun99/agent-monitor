@@ -182,4 +182,51 @@ describe('terminal log panel', () => {
     for (let i = 0; i < 90; i++) panel.update(sceneOf([]), 1 / 30);
     expect(panel.parkedIds()).toEqual([]);
   });
+
+  describe('WAIT rows are amber only while their agent is fresh waiting', () => {
+    const FULL_AMBER = /^hsla?\(38 100%/;
+    const agentIn = (state: SceneAgent['state'], parked = false): SceneAgent => ({
+      ...parkedAgent('w'), name: 'agent-w', state, parked, waitingSince: parked ? START - 9 * 3_600_000 : START - 60_000,
+    });
+    const wait = (i: number): LogLine => ({ at: START + i * 1000, agentId: 'w', name: 'agent-w', hue: 200, kind: 'wait', verb: 'WAIT', target: `fråga ${i}` });
+
+    /** Colours used to draw each text of the row(s) (fillText) and the row highlight (fillRect), after the fresh flash. */
+    function drawn(scene: Scene, lines: LogLine[]) {
+      const panel = createLogPanel();
+      const base = createRecordingContext();
+      const fills: { s: string; style: string }[] = [];
+      const g = new Proxy(base, {
+        get(t, k) {
+          if (k === 'fillText') return (s: string, x: number, y: number) => { fills.push({ s, style: String(base.fillStyle) }); base.fillText(s, x, y); };
+          if (k === 'fillRect') return (...a: number[]) => { fills.push({ s: '<rect>', style: String(base.fillStyle) }); (base.fillRect as (...x: number[]) => void)(...a); };
+          return Reflect.get(t, k);
+        },
+        set(t, k, v) { return Reflect.set(t, k, v); },
+      });
+      panel.update(scene, 1 / 30);
+      panel.draw(g, area, lines, v, 0);
+      return fills;
+    }
+
+    it('fresh waiting: the row is amber', () => {
+      const f = drawn(sceneOf([agentIn('waiting')]), [line(1, 'Read'), wait(2)]);
+      expect(f.filter((x) => x.s.includes('fråga 2') || x.s.trim() === 'WAIT').every((x) => FULL_AMBER.test(x.style))).toBe(true);
+    });
+
+    it.each([
+      ['answered (working again)', () => [agentIn('working')]],
+      ['parked', () => [agentIn('waiting', true)]],
+      ['gone', () => []],
+    ] as [string, () => SceneAgent[]][])('%s: no full amber anywhere in the log', (_l, agents) => {
+      const f = drawn(sceneOf(agents()), [line(1, 'Read'), wait(2)]);
+      expect(f.some((x) => x.s.includes('fråga 2'))).toBe(true);
+      expect(f.filter((x) => FULL_AMBER.test(x.style))).toEqual([]);
+    });
+
+    it('only the latest WAIT row of a waiting agent is amber', () => {
+      const f = drawn(sceneOf([agentIn('waiting')]), [wait(1), line(2, 'Read'), wait(3)]);
+      expect(FULL_AMBER.test(f.find((x) => x.s.includes('fråga 3'))!.style)).toBe(true);
+      expect(FULL_AMBER.test(f.find((x) => x.s.includes('fråga 1'))!.style)).toBe(false);
+    });
+  });
 });

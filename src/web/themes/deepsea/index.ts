@@ -4,6 +4,7 @@ import type { LabelRequest } from '../../layout/labels.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { fadeAlpha } from '../shared/fade.js';
 import { placeWithFallback, taskText } from '../shared/labels.js';
+import { lookBlend, newParkMemo, trackParked, type LookBlend, type ParkMemo } from '../shared/look.js';
 import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
@@ -11,7 +12,7 @@ import { createSeaBackground, type SeaBackground } from './background.js';
 import { drawEmptyNotice, drawOfflineVeil, drawSeaHud } from './hud.js';
 import { drawJelly } from './jelly.js';
 import {
-  applySeaPlacement, drawSeaLabel, easeSeaLabel, jellyObstacle, measureSeaLabel, newSeaLabel, seaFontSize,
+  applySeaPlacement, drawSeaLabelBlend, easeSeaLabel, jellyObstacle, measureSeaLabel, newSeaLabel, seaFontSize,
   seaLabelAnchors, seaLabelBounds, seaLineHeights, type SeaLabel,
 } from './labels.js';
 import { deepSeaLayout, zoneOf, type DeepSeaZone } from './positions.js';
@@ -23,18 +24,16 @@ const BUBBLE_RING = 'rgb(150,225,255)';
 
 export { hudParts } from './hud.js';
 
-const STATE_BLEND_MS = 900;
 /** How often labels are re-placed while nothing else changes (task texts change width). */
 const LABEL_REFRESH_S = 0.5;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const clamp01 = (v: number) => clamp(v, 0, 1);
 
 /** Bell radius per zone, relative to the base radius. */
 const ZONE_R: Record<DeepSeaZone, number> = { waiting: 1.15, working: 1, idle: 0.85, parked: 0.8 };
 /** How much a jelly drifts around its spot: working swims, waiting hovers, idle drifts slowly, parked rests. */
 const ZONE_DRIFT: Record<DeepSeaZone, number> = { waiting: 0.6, working: 1, idle: 0.3, parked: 0 };
-/** Labels: waiting always visible with its question; parked last so they never crowd anything out. */
-const ZONE_PRIORITY: Record<DeepSeaZone, number> = { waiting: 100, working: 50, idle: 30, parked: 20 };
+/** Labels: waiting (fresh first, then parked) always visible with its question (`ALWAYS_VISIBLE_PRIORITY` = 100). */
+const ZONE_PRIORITY: Record<DeepSeaZone, number> = { waiting: 120, parked: 100, working: 50, idle: 30 };
 /** Draw order, back to front (parked lie in front of the idle ones' tentacles). */
 const ZONE_ORDER: Record<DeepSeaZone, number> = { idle: 0, parked: 1, working: 2, waiting: 3 };
 
@@ -50,8 +49,8 @@ interface Body extends SeaLabel {
   dx: number; dy: number;
   /** Frame number of the last update that saw this agent. */
   seen: number;
-  /** `parked` as it was before the latest state change. */
-  parked: boolean;
+  /** The parked flag over time, so the fresh waiting → parked flip cross-fades like a state change. */
+  park: ParkMemo;
 }
 
 /** The deep sea theme, plus a test hook. */
@@ -77,6 +76,7 @@ export function createDeepSeaTheme(): DeepSeaTheme {
   let placedAt = -Infinity;
   let labelsDirty = true;
   const draw: SceneAgent[] = [];
+  const fade: LookBlend = { blend: 1, prevState: 'idle', prevParked: false };   // reused by lookBlend
   let frame = 0;
 
   /**
@@ -180,14 +180,13 @@ export function createDeepSeaTheme(): DeepSeaTheme {
           b = {
             ...newSeaLabel(),
             x: c.x, y: c.y + baseR * 0.6, dx: c.x, dy: c.y + baseR * 0.6, r: baseR * ZONE_R[zoneOf(a)], phase: hashPhase(a.id),
-            seen: frame, parked: a.parked,
+            seen: frame, park: newParkMemo(a.parked),
           };
           bodies.set(a.id, b);
           labelsDirty = true;
         }
         b.seen = frame;
-        // remember whether a settled waiting jelly was parked, for the cross-fade when its state changes
-        if (scene.now - a.stateChangedAt >= STATE_BLEND_MS) b.parked = a.parked;
+        trackParked(b.park, a.parked, scene.now);
         if (c) {
           b.x += (c.x - b.x) * k;
           b.y += (c.y - b.y) * k;
@@ -217,11 +216,11 @@ export function createDeepSeaTheme(): DeepSeaTheme {
         b.dx = b.x + Math.sin(t * 0.3 * drift + b.phase * 2) * b.r * 0.4 * drift;
         b.dy = b.y + Math.sin(t * 0.45 * drift + b.phase) * b.r * 0.25 * drift;
         const subs = a.subagents.reduce((n, sa) => n + (sa.active ? 1 : 0), 0);
-        const blend = a.prevState !== undefined ? clamp01((scene.now - a.stateChangedAt) / STATE_BLEND_MS) : 1;
-        if (blend < 1 && a.prevState) {
-          // cross-fade from the previous look so a state change never snaps
+        const { blend, prevState, prevParked } = lookBlend(a, b.park, scene.now, fade);
+        if (blend < 1) {
+          // cross-fade from the previous look so a state change or the parked flip never snaps
           drawJelly(g, b.dx, b.dy, b.r, {
-            hue: a.hue, state: a.prevState, parked: b.parked, subagents: 0, phase: b.phase, t, alpha: alpha * (1 - blend),
+            hue: a.hue, state: prevState, parked: prevParked, subagents: 0, phase: b.phase, t, alpha: alpha * (1 - blend),
           });
         }
         drawJelly(g, b.dx, b.dy, b.r, { hue: a.hue, state: a.state, parked: a.parked, subagents: subs, phase: b.phase, t, alpha: alpha * blend });
@@ -229,7 +228,8 @@ export function createDeepSeaTheme(): DeepSeaTheme {
       const fs = seaFontSize(baseR, view.s);
       for (const a of draw) {
         const b = bodies.get(a.id)!;
-        drawSeaLabel(g, b, b.dx, b.dy, zoneOf(a), fadeAlpha(a, scene.now), fs, view);
+        const { blend, prevState, prevParked } = lookBlend(a, b.park, scene.now, fade);
+        drawSeaLabelBlend(g, b, b.dx, b.dy, zoneOf(a), zoneOf({ state: prevState, parked: prevParked }), blend, fadeAlpha(a, scene.now), fs, view);
       }
       g.globalAlpha = 1;
 
