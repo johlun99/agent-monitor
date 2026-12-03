@@ -22,7 +22,8 @@ export function placeNodeLabels(
 ): void {
   const maxW = labelMaxWidth(view, slots.size, m.fs);
   const c = ring.center;
-  const reqs: LabelRequest[] = [obstacle('hub', c.x, c.y, ring.hubR * 3, ring.hubR * 3)];
+  const reqs: LabelRequest[] = [];
+  const fixed: Rect[] = [obstacle(c.x, c.y, ring.hubR * 3, ring.hubR * 3)];
   const alt = new Map<string, Point>();
   for (const a of scene.agents) {
     const p = slots.get(a.id);
@@ -33,10 +34,10 @@ export function placeNodeLabels(
     const ux = (p.x - c.x) / d;
     const uy = (p.y - c.y) / d;
     const subs = Math.min(4, a.subagents.length);
-    reqs.push(obstacle(a.id, p.x, p.y, nodeR * 3, nodeR * 3));
+    fixed.push(obstacle(p.x, p.y, nodeR * 3, nodeR * 3));
     if (subs) {
       const L = nodeR * BRANCH_R;
-      reqs.push(obstacle(`${a.id}/b`, p.x + ux * L * 0.6, p.y + uy * L * 0.6, L * 1.3, L * 1.3));
+      fixed.push(obstacle(p.x + ux * L * 0.6, p.y + uy * L * 0.6, L * 1.3, L * 1.3));
     }
     const task = look === 'working' ? `> ${taskText(a, scene.now)}` : taskText(a, scene.now);
     measureNodeLabel(g, l, a.name, task, look === 'waiting', maxW, m);
@@ -45,8 +46,7 @@ export function placeNodeLabels(
     alt.set(a.id, labelAnchor(l, m, p.x, p.y, -ux, -uy, nodeR * 1.6));
   }
   const bounds = { x: net.x + pad * 0.5, y: net.y + pad * 0.3, w: net.w - pad, h: net.h - pad * 0.6 };
-  for (const pl of placeWithFallback(reqs, alt, bounds)) {
-    if (pl.id.startsWith('#')) continue;
+  for (const pl of placeWithFallback(reqs, alt, bounds, fixed)) {
     const p = slots.get(pl.id);
     const l = labels.get(pl.id);
     if (p && l) applyPlacement(l, pl, p.x, p.y);

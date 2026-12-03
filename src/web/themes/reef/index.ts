@@ -1,4 +1,4 @@
-import type { Point } from '../../layout/geom.js';
+import type { Point, Rect } from '../../layout/geom.js';
 import type { LabelRequest } from '../../layout/labels.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { createSeaBackground, type SeaBackground } from '../deepsea/background.js';
@@ -104,15 +104,16 @@ export function createReefTheme(): ReefTheme {
 
   function placeAll(g: CanvasRenderingContext2D, scene: Scene) {
     const reqs: LabelRequest[] = [];
+    const fixed: Rect[] = [];
     const alt = new Map<string, Point>();
     for (const c of layout.cells.values()) {
       // the anemone and the project's name are obstacles for every label
       const fs = fontOf(c);
       const ah = c.aw * ANEMONE_HEIGHT;
-      reqs.push({ id: `#a:${c.name}`, anchor: { x: c.ax, y: c.ay - ah }, w: c.aw * 1.5, h: ah, taskH: 0, priority: 1000 });
+      fixed.push({ x: c.ax - c.aw * 0.75, y: c.ay - ah, w: c.aw * 1.5, h: ah });
       g.font = `600 ${fs * 0.95}px ${SEA_FONT}`;
       const nw = g.measureText(c.name).width + fs * 0.4;
-      reqs.push({ id: `#n:${c.name}`, anchor: { x: c.ax, y: c.ay + c.aw * 0.3 }, w: nw, h: fs * 1.3, taskH: 0, priority: 1000 });
+      fixed.push({ x: c.ax - nw / 2, y: c.ay + c.aw * 0.3, w: nw, h: fs * 1.3 });
     }
     for (const a of scene.agents) {
       if (a.leavingSince !== undefined) continue;
@@ -125,7 +126,7 @@ export function createReefTheme(): ReefTheme {
       const zone = zoneOf(a);
       const r = c.r * ZONE_R[zone];
       b.fs = fs;
-      reqs.push(jellyObstacle(a.id, t.x, t.y, r));   // placed before any label
+      fixed.push(jellyObstacle(t.x, t.y, r));
       const maxW = zone === 'waiting' ? clamp(c.w * 0.98, r * 4, fs * 24) : clamp(c.w * 0.5, r * 3.4, fs * 18);
       measureSeaLabel(g, b, a.name, taskText(a, scene.now), maxW, fs);
       const resting = zone === 'idle' || zone === 'parked';
@@ -137,8 +138,7 @@ export function createReefTheme(): ReefTheme {
       reqs.push({ id: a.id, anchor, w: b.w, h: lineH, taskH, priority: ZONE_PRIORITY[zone] });
       alt.set(a.id, resting || zone === 'waiting' ? below : above);
     }
-    for (const p of placeWithFallback(reqs, alt, seaLabelBounds(view))) {
-      if (p.id.startsWith('#')) continue;
+    for (const p of placeWithFallback(reqs, alt, seaLabelBounds(view), fixed)) {
       const t = layout.targets.get(p.id)!;
       applySeaPlacement(bodies.get(p.id)!, p, t.x, t.y);
     }

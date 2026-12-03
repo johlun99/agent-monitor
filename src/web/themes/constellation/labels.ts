@@ -1,5 +1,5 @@
-// Labels for planets (via placeLabels, with suns, planets and project names as obstacles) and project names.
-import type { Point } from '../../layout/geom.js';
+// Labels for planets (via placeLabels, with suns, planets and project names as fixed obstacles) and project names.
+import type { Point, Rect } from '../../layout/geom.js';
 import type { LabelRequest } from '../../layout/labels.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { applySeaPlacement, measureSeaLabel, seaLabelBounds, seaLineHeights } from '../deepsea/labels.js';
@@ -38,9 +38,9 @@ export function nameBaseline(sys: Sys, nfs: number): number {
   return sys.y - Math.min(above, sys.far * SYSTEM_TILT - nfs * 0.2);
 }
 
-/** A forced box over a body at (x, y) with radius r, so labels avoid it. Its id starts with `#`. */
-function obstacle(id: string, x: number, y: number, r: number): LabelRequest {
-  return { id, anchor: { x, y: y - r }, w: r * 2, h: r * 2, taskH: 0, priority: 1000 };
+/** The box over a body at (x, y) with radius r: a `fixed` rect, so labels avoid it. */
+function obstacle(x: number, y: number, r: number): Rect {
+  return { x: x - r, y: y - r, w: r * 2, h: r * 2 };
 }
 
 /**
@@ -54,19 +54,20 @@ export function placeStarLabels(
   const { lineH, taskH } = seaLineHeights(fs);
   const nfs = nameFontSize(fs);
   const reqs: LabelRequest[] = [];
+  const fixed: Rect[] = [];
   const alt = new Map<string, Point>();
   g.font = `600 ${nfs}px ${SPACE_FONT}`;
   for (const sys of systems.values()) {
     if (sys.alpha <= 0.01) continue;
-    reqs.push(obstacle(`#sun:${sys.name}`, sys.x, sys.y, sys.sunR * 1.6));
+    fixed.push(obstacle(sys.x, sys.y, sys.sunR * 1.6));
     // drawn letter-spaced: every character gets the spacing after it
     const w = g.measureText(sys.name).width + nameLetterSpacing(nfs) * sys.name.length + nfs * 0.6;
-    reqs.push({ id: `#name:${sys.name}`, anchor: { x: sys.x, y: nameBaseline(sys, nfs) - nfs }, w, h: nfs * 1.35, taskH: 0, priority: 1000 });
+    fixed.push({ x: sys.x - w / 2, y: nameBaseline(sys, nfs) - nfs, w, h: nfs * 1.35 });
   }
   for (const a of scene.agents) {
     const p = planets.get(a.id);
     if (!p || a.leavingSince !== undefined) continue;
-    reqs.push(obstacle(`#${a.id}`, p.x, p.y, p.r * 1.25));
+    fixed.push(obstacle(p.x, p.y, p.r * 1.25));
   }
   for (const a of scene.agents) {
     const p = planets.get(a.id);
@@ -79,8 +80,7 @@ export function placeStarLabels(
     reqs.push({ id: a.id, anchor: { x: p.x, y: p.y + gap }, w: p.w, h: lineH, taskH, priority: PRIORITY[look] });
     alt.set(a.id, { x: p.x, y: p.y - gap - lineH - taskH });
   }
-  for (const pl of placeWithFallback(reqs, alt, seaLabelBounds(v))) {
-    if (pl.id.startsWith('#')) continue;
+  for (const pl of placeWithFallback(reqs, alt, seaLabelBounds(v), fixed)) {
     const p = planets.get(pl.id)!;
     applySeaPlacement(p, pl, p.x, p.y);
   }

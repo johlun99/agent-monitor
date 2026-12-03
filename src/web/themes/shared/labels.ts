@@ -24,26 +24,27 @@ export function taskText(a: SceneAgent, now: number): string {
 
 /**
  * `placeLabels`, then a second pass for the hidden labels that have an alternative anchor in `alt`: every box
- * placed in the first pass is kept as a fixed obstacle (forced at its own spot) and the hidden ones try their
- * alternative. Output is in input order, like `placeLabels`.
+ * placed in the first pass is kept where it is (a `fixed` rect, like the theme's own `fixed` obstacles) and the
+ * hidden ones try their alternative. Output is in input order, like `placeLabels`.
  */
-export function placeWithFallback(reqs: LabelRequest[], alt: Map<string, Point>, bounds: Rect): LabelPlacement[] {
-  const first = placeLabels(reqs, bounds);
+export function placeWithFallback(
+  reqs: LabelRequest[], alt: Map<string, Point>, bounds: Rect, fixed: readonly Rect[] = [],
+): LabelPlacement[] {
+  const first = placeLabels(reqs, bounds, fixed);
   const retry: LabelRequest[] = [];
-  const fixed: LabelRequest[] = [];
+  const kept: Rect[] = [...fixed];
   first.forEach((p, i) => {
     const q = reqs[i];
     const anchor = alt.get(p.id);
     if (p.hidden) {
       if (anchor) retry.push({ ...q, anchor });
     } else {
-      const h = q.h + (p.showTask ? q.taskH : 0);
-      fixed.push({ id: p.id, anchor: { x: p.x + q.w / 2, y: p.y }, w: q.w, h, taskH: 0, priority: 1000 });
+      kept.push({ x: p.x, y: p.y, w: q.w, h: q.h + (p.showTask ? q.taskH : 0) });
     }
   });
   if (retry.length === 0) return first;
   const second = new Map<string, LabelPlacement>();
-  for (const p of placeLabels([...fixed, ...retry], bounds).slice(fixed.length)) second.set(p.id, p);
+  for (const p of placeLabels(retry, bounds, kept)) second.set(p.id, p);
   return first.map((p) => second.get(p.id) ?? p);
 }
 

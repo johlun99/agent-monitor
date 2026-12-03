@@ -52,10 +52,14 @@ function overlapArea(a: Rect, b: Rect): number {
  * their task line and are never hidden: they only try the full box (h + taskH), and if no candidate is free
  * they take the candidate whose full box has the least total overlap. Output is in input order. Pure and
  * deterministic.
+ *
+ * `fixed` boxes (top-left `x, y`, `w`, `h`: drawn bodies, titles) count as placed before any label: no visible
+ * label with priority < 100 overlaps them, forced labels avoid them when they can and count them in the overlap
+ * when they cannot. They never move and are not returned. Without `fixed` the result is the same as with `[]`.
  */
-export function placeLabels(reqs: LabelRequest[], bounds: Rect): LabelPlacement[] {
+export function placeLabels(reqs: LabelRequest[], bounds: Rect, fixed: readonly Rect[] = []): LabelPlacement[] {
   const order = reqs.map((_, i) => i).sort((a, b) => reqs[b].priority - reqs[a].priority || a - b);
-  const placed: Rect[] = [];
+  const placed: Rect[] = [...fixed];
   const result: LabelPlacement[] = new Array(reqs.length);
 
   for (const i of order) {

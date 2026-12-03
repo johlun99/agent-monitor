@@ -1,5 +1,5 @@
 // Node labels: a small terminal box per node with the name, `AWAITING INPUT` for waiting nodes, and the task line.
-import type { Point } from '../../layout/geom.js';
+import type { Point, Rect } from '../../layout/geom.js';
 import type { LabelPlacement, LabelRequest } from '../../layout/labels.js';
 import { truncateToWidth } from '../../layout/text.js';
 import { clamp, MONO, nodeColor, phosphor, phosphorDim, type NodeLook } from './style.js';
@@ -71,9 +71,9 @@ export function labelRequest(id: string, l: NodeLabel, m: LabelMetrics, anchor: 
   return { id, anchor, w: l.w, h: l.headH, taskH: m.taskH, priority };
 }
 
-/** A fixed obstacle (box centred on (x, y)) so labels keep clear of node markers, branches and the hub. */
-export function obstacle(id: string, x: number, y: number, w: number, h: number): LabelRequest {
-  return { id: `#${id}`, anchor: { x, y: y - h / 2 }, w, h, taskH: 0, priority: 1000 };
+/** A `fixed` rect (box centred on (x, y)) so labels keep clear of node markers, branches and the hub. */
+export function obstacle(x: number, y: number, w: number, h: number): Rect {
+  return { x: x - w / 2, y: y - h / 2, w, h };
 }
 
 /** Stores a placement relative to the node's slot. The first placement is taken at once. */

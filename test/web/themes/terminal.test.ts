@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { runThemeSmoke, createTestEnv } from '../../support/themeSmoke.js';
 import { createRecordingContext } from '../../support/fakeCanvas.js';
 import { createTerminalTheme } from '../../../src/web/themes/terminal/index.js';
@@ -11,6 +11,21 @@ import { createSceneBuilder } from '../../../src/web/scene.js';
 import { makeViewport, VIEWPORTS } from '../../../src/web/layout/viewport.js';
 import type { Scene } from '../../../src/web/themes/theme.js';
 import { FADE_OUT_MS } from '../../../src/shared/model.js';
+import { driveSim24, labelsOnObstacles, type PlacementCall } from '../../support/labelObstacles.js';
+
+// Records every placeWithFallback call, so the obstacle test can check the final placements against the obstacles.
+const placed = vi.hoisted(() => [] as PlacementCall[]);
+vi.mock('../../../src/web/themes/shared/labels.js', async (orig) => {
+  const m = await orig<typeof import('../../../src/web/themes/shared/labels.js')>();
+  return {
+    ...m,
+    placeWithFallback: (...args: Parameters<typeof m.placeWithFallback>) => {
+      const out = m.placeWithFallback(...args);
+      placed.push({ reqs: args[0], fixed: args[3] ?? [], out });
+      return out;
+    },
+  };
+});
 
 const START = 1_700_000_000_000;
 
@@ -167,4 +182,20 @@ describe('terminal', () => {
     theme.dispose();
     expect(theme.trackedIds()).toEqual([]);
   });
+});
+
+describe('terminal › obstacles', () => {
+  for (const view of Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]) {
+    it(`no visible label covers the hub, nodes and branches (sim 24, ${view})`, () => {
+      placed.length = 0;
+      driveSim24(createTerminalTheme, view);
+      expect(placed.length).toBeGreaterThan(0);
+      for (const c of placed) {
+        // obstacles go in as fixed rects, never as requests that placeLabels could move
+        expect(c.reqs.filter((q) => q.id.startsWith('#'))).toEqual([]);
+        expect(c.fixed.length).toBeGreaterThan(0);
+        expect(labelsOnObstacles(c)).toEqual([]);
+      }
+    });
+  }
 });

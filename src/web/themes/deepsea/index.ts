@@ -1,5 +1,5 @@
 import type { BandCell } from '../../layout/bands.js';
-import type { Point } from '../../layout/geom.js';
+import type { Point, Rect } from '../../layout/geom.js';
 import type { LabelRequest } from '../../layout/labels.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { fadeAlpha } from '../shared/fade.js';
@@ -112,6 +112,7 @@ export function createDeepSeaTheme(): DeepSeaTheme {
     const fs = seaFontSize(baseR, view.s);
     const { lineH, taskH } = seaLineHeights(fs);
     const reqs: LabelRequest[] = [];
+    const fixed: Rect[] = [];
     const alt = new Map<string, Point>();
     for (const a of scene.agents) {
       if (a.leavingSince !== undefined) continue;
@@ -120,7 +121,7 @@ export function createDeepSeaTheme(): DeepSeaTheme {
       if (!b || !c) continue;
       const zone = zoneOf(a);
       const r = baseR * ZONE_R[zone];
-      reqs.push(jellyObstacle(a.id, c.x, c.y, r));   // placed before any label
+      fixed.push(jellyObstacle(c.x, c.y, r));
       const maxW = zone === 'waiting' ? clamp(c.cellW * 0.98, r * 4, fs * 24) : clamp(c.cellW * 0.94, r * 3.4, fs * 18);
       measureSeaLabel(g, b, a.name, taskText(a, scene.now), maxW, fs);
       // The preferred spot: under the tentacles for waiting and working; above the bell for idle, so their labels
@@ -132,8 +133,7 @@ export function createDeepSeaTheme(): DeepSeaTheme {
       if (zone === 'idle') alt.set(a.id, below);
       else if (zone === 'parked') alt.set(a.id, above);
     }
-    for (const p of placeWithFallback(reqs, alt, seaLabelBounds(view))) {
-      if (p.id.startsWith('#')) continue;
+    for (const p of placeWithFallback(reqs, alt, seaLabelBounds(view), fixed)) {
       const c = cells.get(p.id)!;
       applySeaPlacement(bodies.get(p.id)!, p, c.x, c.y);
     }

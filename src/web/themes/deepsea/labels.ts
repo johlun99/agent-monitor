@@ -1,7 +1,7 @@
 // Labels for glowing sea creatures (deep sea, reef): sizing, anchors, easing and drawing.
 import { AMBER } from '../../../shared/color.js';
 import type { Point, Rect } from '../../layout/geom.js';
-import type { LabelPlacement, LabelRequest } from '../../layout/labels.js';
+import type { LabelPlacement } from '../../layout/labels.js';
 import { truncateToWidth } from '../../layout/text.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { drawOutlinedText } from '../shared/labels.js';
@@ -51,12 +51,9 @@ export function measureSeaLabel(g: CanvasRenderingContext2D, l: SeaLabel, name: 
   l.w = Math.max(nameW, g.measureText(l.task).width) + fs * 0.4;
 }
 
-/**
- * A forced label request covering a jelly's bell and upper tentacles at (x, y) with radius r, so labels avoid
- * the jelly. Its id is `#<id>`; skip such ids in the placements.
- */
-export function jellyObstacle(id: string, x: number, y: number, r: number): LabelRequest {
-  return { id: `#${id}`, anchor: { x, y: y - r * 0.9 }, w: r * 1.5, h: r * 2.6, taskH: 0, priority: 1000 };
+/** The box over a jelly's bell and upper tentacles at (x, y) with radius r: a `fixed` rect, so labels avoid the jelly. */
+export function jellyObstacle(x: number, y: number, r: number): Rect {
+  return { x: x - r * 0.75, y: y - r * 0.9, w: r * 1.5, h: r * 2.6 };
 }
 
 /**
