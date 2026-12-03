@@ -61,7 +61,10 @@ Regel i `derive.ts`:
 - `name` + `nameSource` (`user`), `sessionId`, `cwd`, `createdAt` och `updatedAt` som **ISO-strängar**.
 - `worktreePath` (+ `worktreeBranch`) när jobbet körs i en worktree. Då ligger transkriptet under
   worktree-sökvägens slug, inte under `cwd` (verifierat på ett jobb). Källan använder därför
-  `worktreePath ?? cwd` som jobbets cwd.
+  `worktreePath ?? cwd` som jobbets cwd. När jobbet är klart kan `worktreePath` försvinna ur state.json
+  (jobb 8b023120: bara `cwd`/`originCwd` = startkatalogen kvar) medan processen lever kvar i worktreen. Finns
+  en levande session vinner därför `session.cwd`; hittas transkriptet ändå inte söks `projects/*/<sessionId>.jsonl`
+  en gång per session.
 - `updatedAt` kan flyttas utan att jobbet börjat vänta på nytt (t.ex. 2026-11-27 05:54 för ett jobb vars
   sista tidslinjerad är 2026-11-26 01:53).
 
