@@ -217,7 +217,7 @@ export function createTerminalTheme(): TerminalTheme {
 
       if (scene.offline) drawOfflineVeil(g, view);
       drawHud(g, scene, view, t);
-      if (scene.agents.length === 0) drawEmptyNotice(g, view, ring.center.x, ring.center.y + ring.hubR * 3.2, t);
+      if (scene.agents.length === 0 && !scene.loading) drawEmptyNotice(g, view, ring.center.x, ring.center.y + ring.hubR * 3.2, t);
       g.globalAlpha = 1;
       g.globalCompositeOperation = 'source-over';
       g.textAlign = 'left';

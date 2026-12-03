@@ -7,6 +7,8 @@ export interface Scene {
   now: number; offline: boolean; agents: SceneAgent[];
   counts: { working: number; waiting: number; parked: number; idle: number };   // waiting excludes parked
   projects: { name: string; hue: number; agentIds: string[] }[];               // stable order: first appearance
+  /** No snapshot has arrived yet (and not offline): draw the background and HUD, but not the "Inga agenter igång" notice. */
+  loading?: boolean;
   /** The mouse in CSS px relative to the canvas, and when it last moved (ms, same clock as `now`). Absent while the mouse is outside the window. */
   pointer?: ScenePointer;
 }

@@ -24,6 +24,13 @@ function primed(agents: SceneAgent[], max?: number) {
 }
 
 describe('terminal activity log', () => {
+  it('loading scenes (no snapshot yet) do not use up the baseline window', () => {
+    const log = createActivityLog();
+    for (let t = 0; t <= 10_000; t += 1000) log.ingest({ ...scene(T0 + t, []), loading: true });
+    log.ingest(scene(T0 + 11_000, [agent('a', { activity: { tool: 'Read', target: 'x', at: T0 } })]));
+    expect(log.lines().map((l) => l.kind)).toEqual(['tool']);   // baseline: no `join` for an agent already running
+  });
+
   it('a changed activity.at gives a tool line with verb = tool and the target', () => {
     const log = primed([agent('a', { activity: { tool: 'Read', target: 'Sync.php', at: T0 } })]);
     const before = log.lines().length;

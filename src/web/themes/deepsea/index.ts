@@ -236,7 +236,7 @@ export function createDeepSeaTheme(): DeepSeaTheme {
       drawBubbleTrail(g, trail, scene.now, view.s, BUBBLE_RING);
       if (scene.offline) drawOfflineVeil(g, view);
       drawSeaHud(g, scene, view);
-      if (scene.agents.length === 0) drawEmptyNotice(g, view);
+      if (scene.agents.length === 0 && !scene.loading) drawEmptyNotice(g, view);
       g.textAlign = 'left';
       g.textBaseline = 'alphabetic';
       g.globalAlpha = 1;

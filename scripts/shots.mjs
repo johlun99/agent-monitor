@@ -1,6 +1,6 @@
 // Screenshots of every theme × view × agent count, from the built app with the simulator.
 //
-//   npm run shots -- [--theme=<id>|all] [--counts=5,24] [--port=<n>] [--skip-build]
+//   npm run shots -- [--theme=<id>|all (default)] [--counts=5,24] [--port=<n>] [--skip-build]
 //
 // Builds, starts dist/server/main.js on a free port (or --port) and drives headless Chrome over the DevTools protocol
 // (Node's built-in WebSocket, no dependencies). Chrome's plain `--screenshot` cannot be used: with virtual
@@ -18,14 +18,14 @@ import { parseArgs } from 'node:util';
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SETTLE_MS = 3000;
-// Same order as src/web/themes/ids.ts (THEME_ORDER); themes that are not built yet fall back to debug.
+// Same order as src/web/themes/ids.ts (THEME_ORDER).
 const THEMES = ['deepsea', 'terminal', 'constellation', 'reef'];
 // CSS px, as src/web/layout/viewport.ts (VIEWPORTS); captured at device scale 1.
 const VIEWS = { studio: [2560, 1440], macbook: [1728, 1117], dell: [1440, 2560] };
 
 const { values } = parseArgs({
   options: {
-    theme: { type: 'string', default: 'deepsea' },
+    theme: { type: 'string', default: 'all' },
     counts: { type: 'string', default: '5,24' },
     port: { type: 'string' },
     'skip-build': { type: 'boolean', default: false },

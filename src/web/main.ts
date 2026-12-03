@@ -1,4 +1,4 @@
-import type { Agent, Snapshot } from '../shared/model.js';
+import type { Snapshot } from '../shared/model.js';
 import type { ScenePointer, ThemeEnv, ThemeId } from './themes/theme.js';
 import type { Viewport } from './layout/viewport.js';
 import { fitCanvas } from './canvas.js';
@@ -8,7 +8,8 @@ import { createSceneBuilder } from './scene.js';
 import { createSimulator } from './simulator.js';
 import { createStore, type Store } from './store.js';
 import { createThemeHost } from './themeHost.js';
-import { getThemeFactory, THEME_ORDER } from './themes/registry.js';
+import { keyAction, screenKeyOf, themeForScreen, watchScreen } from './themeSwitch.js';
+import { getThemeFactory } from './themes/registry.js';
 
 const SIM_TOGGLE_COUNT = 24;
 
@@ -25,7 +26,8 @@ const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const g = canvas.getContext('2d')!;
 let storage: Storage | undefined;
 try { storage = window.localStorage; } catch { /* blocked */ }
-const screenKey = `${screen.width}x${screen.height}`;
+// The screen the window was on at the last check; the theme is remembered per screen.
+let screenKey = screenKeyOf(screen);
 
 // --- data sources: simulator (?sim / S) or the server ---
 let sim = simCount > 0 ? createSimulator({ count: simCount, seed, start: Date.now() }) : undefined;
@@ -47,16 +49,25 @@ const env: ThemeEnv = {
 const host = createThemeHost({ getFactory: getThemeFactory, env, view: () => view, body: document.body });
 let currentId: ThemeId | undefined;
 
-/** `persist` only when the requested theme is the one that actually started. */
+/** `persist` only when the requested theme is the one that is active afterwards (the host keeps an active theme running). */
 function setTheme(id: ThemeId, persist: boolean) {
   currentId = host.set(id);
-  if (persist && currentId === id) saveThemeId(storage, screenKey, id);
+  if (persist && currentId === id) saveThemeId(storage, screenKeyOf(screen), id);
+}
+
+/** After a resize, DPR change or screen check: moved to another screen → show that screen's theme (not saved). */
+function followScreen() {
+  const next = screenKeyOf(screen);
+  const id = themeForScreen(new URL(location.href), storage, screenKey, next, currentId);
+  screenKey = next;
+  if (id) setTheme(id, false);
 }
 
 // --- canvas size and dpr ---
 function applySize() {
   view = fitCanvas(canvas, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
   host.resize(view);
+  if (currentId) followScreen();
 }
 let dprQuery: MediaQueryList | undefined;
 function watchDpr() {
@@ -70,6 +81,8 @@ applySize();
 watchDpr();
 new ResizeObserver(applySize).observe(document.documentElement);
 setTheme(resolveThemeId(new URL(location.href), storage, screenKey), false);
+// a move between screens with the same DPR fires no resize: check the screen size every 2 s and on screen `change`
+watchScreen(() => screenKeyOf(screen), () => followScreen(), { target: 'onchange' in screen ? (screen as unknown as EventTarget) : undefined });
 
 // --- mouse: the themes draw a trail behind it; outside the window there is no pointer ---
 const pointer: ScenePointer = { x: 0, y: 0, movedAt: 0 };
@@ -83,14 +96,11 @@ window.addEventListener('pointermove', (e) => {
 });
 document.documentElement.addEventListener('pointerleave', () => { pointerIn = false; });
 
-// --- keys: 1–4 pick a theme, T cycles, S toggles the simulator ---
+// --- keys: 1–4 pick a theme, T cycles, S toggles the simulator (auto-repeat ignored) ---
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  const n = Number(k);
-  if (n >= 1 && n <= THEME_ORDER.length) setTheme(THEME_ORDER[n - 1], true);
-  else if (k === 't') setTheme(THEME_ORDER[(THEME_ORDER.indexOf(currentId ?? 'debug') + 1) % THEME_ORDER.length], true);
-  else if (k === 's') {
+  const action = keyAction(e, currentId);
+  if (action?.kind === 'theme') setTheme(action.id, true);
+  else if (action?.kind === 'sim') {
     if (sim) { sim = undefined; getStore(); }
     else { simCount = simCount > 0 ? simCount : SIM_TOGGLE_COUNT; sim = createSimulator({ count: simCount, seed, start: Date.now() }); }
   }
@@ -103,12 +113,13 @@ startLoop({
     const theme = host.current();
     if (!theme) return;
     const now = Date.now();
-    let snapshot: Snapshot = { at: now, agents: [] as Agent[] };
+    // null until the server's first snapshot: the scene is then `loading` (no "Inga agenter igång" yet)
+    let snapshot: Snapshot | null;
     let offline = false;
     if (sim) snapshot = sim.snapshot(now);
     else {
       const cur = getStore().current();
-      if (cur.snapshot) snapshot = cur.snapshot;
+      snapshot = cur.snapshot;
       offline = cur.offline;
     }
     const scene = builder.build(snapshot, offline, now);

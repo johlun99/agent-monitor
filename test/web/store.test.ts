@@ -98,4 +98,20 @@ describe('store', () => {
     expect(store.current().offline).toBe(true);
     store.close();
   });
+
+  it('a 503 (server not ready yet) is not offline; the first SSE snapshot follows', async () => {
+    const store = make((async () => ({ ok: false, status: 503, json: async () => ({}) })) as unknown as typeof fetch);
+    await flush();
+    expect(store.current()).toEqual({ snapshot: null, offline: false });
+    FakeES.last.emit('snapshot', JSON.stringify(snap(4)));
+    expect(store.current()).toEqual({ snapshot: snap(4), offline: false });
+    store.close();
+  });
+
+  it('other HTTP errors still set offline', async () => {
+    const store = make((async () => ({ ok: false, status: 500, json: async () => ({}) })) as unknown as typeof fetch);
+    await flush();
+    expect(store.current().offline).toBe(true);
+    store.close();
+  });
 });

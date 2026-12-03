@@ -92,6 +92,19 @@ describe('theme host', () => {
     expect(body.style.cursor).toBe('default');
   });
 
+  it('setting the active theme again keeps it running (no restart, no dispose)', () => {
+    let made = 0;
+    const a = fake('deepsea');
+    const h = host({ deepsea: () => { made++; return a.t; }, debug: fake('debug').factory });
+    expect(h.set('deepsea')).toBe('deepsea');
+    expect(h.set('deepsea')).toBe('deepsea');
+    expect(h.set('deepsea')).toBe('deepsea');
+    expect(made).toBe(1);
+    expect(a.t.init).toHaveBeenCalledTimes(1);
+    expect(a.t.dispose).not.toHaveBeenCalled();
+    expect(h.current()).toBe(a.t);
+  });
+
   it('resize forwards to the current theme', () => {
     const a = fake('deepsea');
     const h = host({ deepsea: a.factory });

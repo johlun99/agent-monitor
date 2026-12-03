@@ -70,7 +70,7 @@ export function createDebugTheme(): Theme {
       g.fillStyle = '#9aa0ad';
       const c = scene.counts;
       g.fillText(`working ${c.working} · waiting ${c.waiting} · parked ${c.parked} · idle ${c.idle}`, 12 * s, view.h - 12 * s);
-      if (scene.agents.length === 0) {
+      if (scene.agents.length === 0 && !scene.loading) {
         g.textAlign = 'center';
         g.fillText('Inga agenter igång', view.w / 2, view.h / 2);
       }

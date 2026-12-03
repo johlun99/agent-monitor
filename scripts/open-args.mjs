@@ -1,0 +1,48 @@
+// The pure part of `npm run open`: which command to run and with which arguments (tested in test/scripts/open.test.ts).
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+/** Chrome's own profile for the monitor: extensions (e.g. Vimium) stay out and window placement is remembered apart. */
+export const defaultProfileDir = (home) => join(home, 'Library', 'Application Support', 'ai-monitor', 'chrome-profile');
+
+const inside = (dir, parent) => {
+  const rel = relative(parent, dir);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+};
+
+/**
+ * `npm run open [-- --theme=<id>] [--sim=<n>] [--profile-dir=<dir>]` → `open -na "Google Chrome" --args …`.
+ * `?theme=` is only added when --theme is given, so each screen's remembered theme is used otherwise.
+ * Throws on unknown options and on a profile dir under ~/.claude (or CLAUDE_HOME).
+ */
+export function openCommand({ argv, env, home, cwd }) {
+  const { values } = parseArgs({
+    args: argv,
+    options: { theme: { type: 'string' }, sim: { type: 'string' }, 'profile-dir': { type: 'string' } },
+  });
+  const port = env.PORT ?? '4317';
+  const query = new URLSearchParams();
+  if (values.theme) query.set('theme', values.theme);
+  if (values.sim) query.set('sim', values.sim);
+  const q = query.toString();
+  const url = `http://127.0.0.1:${port}/${q ? `?${q}` : ''}`;
+
+  const raw = values['profile-dir'];
+  const profileDir = raw === undefined ? defaultProfileDir(home)
+    : resolve(cwd, raw === '~' || raw.startsWith('~/') ? join(home, raw.slice(1)) : raw);
+  for (const claude of [join(home, '.claude'), env.CLAUDE_HOME].filter(Boolean)) {
+    if (inside(profileDir, resolve(claude))) throw new Error(`the Chrome profile must not be under ${claude}: ${profileDir}`);
+  }
+
+  return {
+    command: 'open',
+    args: [
+      '-na', 'Google Chrome', '--args',
+      `--user-data-dir=${profileDir}`,
+      `--app=${url}`,
+      '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    ],
+    url,
+    profileDir,
+  };
+}

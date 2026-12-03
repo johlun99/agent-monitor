@@ -33,7 +33,7 @@ interface Seen { state: AgentState; parked: boolean; at: number; leaving: boolea
  * - an agent not seen before (or back after leaving) → `join`, `leavingSince` set → `exit` (once).
  * The first scene with agents is the baseline: it gives the current tool of each working agent and a `wait` line for
  * each fresh waiting one (at `waitingSince`), sorted by time, but no `join` lines (those agents were already running). Empty scenes before it count as
- * "data not loaded yet" for BASELINE_MS after the first online scene; after that, new agents `join`.
+ * "data not loaded yet" for BASELINE_MS after the first online scene that is not `loading`; after that, new agents `join`.
  * Lines past `max` drop the oldest.
  */
 export function createActivityLog(max = 200): ActivityLog {
@@ -54,7 +54,7 @@ export function createActivityLog(max = 200): ActivityLog {
     ingest(scene) {
       tick++;
       const now = scene.now;
-      if (!scene.offline) firstNow ??= now;
+      if (!scene.offline && !scene.loading) firstNow ??= now;
       if (!primed && firstNow !== undefined && now - firstNow >= BASELINE_MS) primed = true;
       const baseline = !primed;
       const from = out.length;

@@ -42,8 +42,12 @@ export function createThemeHost(o: ThemeHostOptions) {
   };
 
   return {
-    /** Switches theme and returns the id that is active afterwards (the previous one, or the fallback, on failure). */
+    /**
+     * Switches theme and returns the id that is active afterwards (the previous one, or the fallback, on failure).
+     * The theme that is already active keeps running: it is not restarted.
+     */
     set(id: ThemeId): ThemeId | undefined {
+      if (theme && id === activeId) return activeId;
       let next = start(id);
       let nextId = id;
       if (!next && !theme && id !== fallbackId) { next = start(fallbackId); nextId = fallbackId; }

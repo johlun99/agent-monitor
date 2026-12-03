@@ -33,8 +33,12 @@ export function createStore(o: StoreOptions): Store {
   const doFetch = o.fetchImpl ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : undefined);
   if (doFetch) {
     doFetch(`${o.baseUrl}/api/snapshot`)
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<Snapshot>; })
-      .then((s) => { if (!closed && !gotLive) onSnapshot(s); })
+      .then((r) => {
+        if (r.status === 503) return undefined;   // the server has not finished its first poll; SSE brings it
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json() as Promise<Snapshot>;
+      })
+      .then((s) => { if (s && !closed && !gotLive) onSnapshot(s); })
       .catch(() => { if (!closed && !liveHealthy) onOffline(); });
   }
 

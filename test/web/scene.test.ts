@@ -75,4 +75,22 @@ describe('scene', () => {
     const s = b.build(snap(0, [agent('a', { project: 'dev-env' })]), false, 0);
     expect(s.agents[0].hue).toBe(projectHue('dev-env'));
   });
+
+  describe('before the first snapshot', () => {
+    it('no snapshot yet → empty scene marked loading', () => {
+      const s = createSceneBuilder().build(null, false, 1000);
+      expect(s.loading).toBe(true);
+      expect(s.agents).toEqual([]);
+      expect(s.counts).toEqual({ working: 0, waiting: 0, parked: 0, idle: 0 });
+    });
+
+    it('offline before any snapshot is not loading (the offline view is shown)', () => {
+      expect(createSceneBuilder().build(null, true, 1000).loading).toBe(false);
+    });
+
+    it('a real snapshot, also an empty one, is not loading', () => {
+      expect(createSceneBuilder().build(snap(0, []), false, 1000).loading).toBe(false);
+      expect(createSceneBuilder().build(snap(0, [agent('a')]), false, 1000).loading).toBe(false);
+    });
+  });
 });
