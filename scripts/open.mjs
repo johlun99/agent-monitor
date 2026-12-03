@@ -1,4 +1,5 @@
 // npm run open [-- --theme=<id>] [--sim=<n>] [--profile-dir=<dir>]
+// AI_MONITOR_DRY_OPEN=1 prints the command instead of running it.
 // Opens the running server (npm start) in a Chrome app window with its own profile (see scripts/open-args.mjs).
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -12,6 +13,11 @@ try {
 } catch (e) {
   console.error(`open: ${e instanceof Error ? e.message : e}`);
   process.exit(1);
+}
+if (process.env.AI_MONITOR_DRY_OPEN === '1') {
+  // The app launcher's tests: show what would run, open nothing.
+  console.log([cmd.command, ...cmd.args].join(' '));
+  process.exit(0);
 }
 await mkdir(cmd.profileDir, { recursive: true });
 spawn(cmd.command, cmd.args, { stdio: 'inherit' });

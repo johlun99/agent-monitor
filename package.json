@@ -13,7 +13,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
     "open": "node scripts/open.mjs",
-    "shots": "node scripts/shots.mjs"
+    "shots": "node scripts/shots.mjs",
+    "install-app": "node scripts/install-app.mjs",
+    "stop": "node scripts/stop.mjs",
+    "make-icon": "node scripts/make-icon.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

@@ -14,6 +14,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -37,7 +38,7 @@ if (values.port !== undefined && !/^\d+$/.test(values.port)) {
 }
 const themes = values.theme === 'all' ? THEMES : [values.theme];
 const counts = values.counts.split(',').map((c) => Number(c.trim())).filter((n) => Number.isInteger(n) && n >= 0);
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const outDir = join(root, 'shots');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

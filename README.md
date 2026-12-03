@@ -24,6 +24,22 @@ npm run open     # open it in a Chrome app window (needs npm start)
   (all themes by default).
 - `npm test`, `npm run typecheck`.
 
+## App shortcut
+
+`npm run install-app` (under `nvm use 22`) builds `~/Applications/AI Monitor.app` (`--dest=<dir>` for another folder; it
+replaces an existing bundle and prints the path). Start it from the Dock, Spotlight or Launchpad: it starts the server
+if nothing answers on the port (building first if `dist/` is missing), waits for it and opens the window with
+`scripts/open.mjs`. The server keeps running in the background after the window is closed. Its log is
+`~/Library/Logs/ai-monitor/server.log` and its pid file `~/Library/Application Support/ai-monitor/server.pid`
+(`AI_MONITOR_STATE_DIR` puts both in one directory instead; `AI_MONITOR_DRY_OPEN=1` prints the Chrome command instead
+of running it; only the value `1` counts). The repo and Node paths are baked in. If the baked Node is gone (a patch
+upgrade under nvm) the launcher falls back to nvm's Node 22, then to a v22 `node` on PATH; if the repo moved it shows an
+alert, and you run `npm run install-app` again from the new location.
+
+- Stop the server: `npm run stop`.
+- Uninstall: `rm -rf ~/Applications/"AI Monitor.app"`.
+- `npm run make-icon` re-renders `assets/icon.svg` with Chrome headless into `assets/AppIcon.icns` (PNGs in `shots/icon/`).
+
 ## In the window
 
 - Keys: `1`–`4` pick a theme (Djuphavet, Terminalen, Konstellationen, Revet), `T` cycles, `S` toggles the simulator.
