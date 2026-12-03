@@ -51,10 +51,6 @@ export function parseJob(id: string, raw: unknown): JobInfo | null {
   };
 }
 
-/**
- * Reads every `jobs/<id>/state.json` and follows `timeline.jsonl` incrementally (via the shared
- * TailReader) to know when the current blocked run began. State is kept per job between calls.
- */
 interface Question { key: string; since: number }
 
 /**

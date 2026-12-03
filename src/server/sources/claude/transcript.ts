@@ -14,6 +14,12 @@ export interface TranscriptTracker { ingest(lines: string[]): void; summary(): T
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
+/** String content or a text block; a tool_result (or a blank prompt) is not a human prompt. */
+function isHumanPrompt(content: unknown): boolean {
+  if (typeof content === 'string') return content.trim() !== '';
+  return Array.isArray(content) && content.some((c) => isObj(c) && c.type === 'text' && nonEmpty(c.text) !== undefined);
+}
+
 function firstQuestion(input: Input): string | undefined {
   const qs = input.questions;
   if (!Array.isArray(qs)) return undefined;
@@ -50,6 +56,9 @@ export function createTranscriptTracker(): TranscriptTracker {
     }
     const message = d.message;
     const content = isObj(message) ? message.content : undefined;
+    // A human prompt answers whatever the assistant last asked: only a question that is still the
+    // last conversational message may count as waiting.
+    if (d.type === 'user' && d.isMeta !== true && isHumanPrompt(content)) lastAssistantText = undefined;
     if (!Array.isArray(content)) return;
     for (const c of content) {
       if (!isObj(c)) continue;

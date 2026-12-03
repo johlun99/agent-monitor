@@ -5,14 +5,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createHttpServer } from '../../src/server/http.js';
+import { createSnapshotHub } from '../../src/server/hub.js';
 import type { Snapshot } from '../../src/shared/model.js';
 
 function fakeHub() {
   let snap: Snapshot = { at: 1, agents: [] };
+  let isReady = true;
   const ls = new Set<(s: Snapshot) => void>();
   return {
     start() {}, stop() {},
     current: () => snap,
+    ready: () => isReady,
+    setReady(v: boolean) { isReady = v; },
     subscribe(l: (s: Snapshot) => void) { ls.add(l); return () => void ls.delete(l); },
     count: () => ls.size,
     push(s: Snapshot) { snap = s; ls.forEach((l) => l(s)); },
@@ -61,6 +65,35 @@ describe('http server', () => {
     const res = await fetch(`${base}/api/snapshot`);
     expect(res.headers.get('content-type')).toContain('application/json');
     expect(await res.json()).toEqual({ at: 1, agents: [] });
+  });
+
+  it('answers /api/snapshot with 503 until the hub is ready', async () => {
+    hub.setReady(false);
+    const res = await fetch(`${base}/api/snapshot`);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    await res.text();
+    hub.setReady(true);
+    expect((await fetch(`${base}/api/snapshot`)).status).toBe(200);
+  });
+
+  it('holds back the first /events snapshot until the hub is ready', async () => {
+    hub.setReady(false);
+    const ac = new AbortController();
+    const res = await fetch(`${base}/events`, { signal: ac.signal });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    await vi.waitFor(() => expect(hub.count()).toBe(1));
+    let buf = '';
+    const first = reader.read().then(({ value }) => { buf += dec.decode(value); });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(buf).toBe('');
+    hub.setReady(true);
+    hub.push({ at: 7, agents: [] });
+    await first;
+    expect(buf).toBe('event: snapshot\ndata: {"at":7,"agents":[]}\n\n');
+    ac.abort();
   });
 
   it('serves index.html at /', async () => {
@@ -156,5 +189,31 @@ describe('http server', () => {
 
   it('rejects POST with 405', async () => {
     expect((await fetch(`${base}/`, { method: 'POST' })).status).toBe(405);
+  });
+
+  it('a source whose first snapshot rejects still leaves loading: 200 and an /events event', async () => {
+    const hub2 = createSnapshotHub({
+      source: { id: 'broken', snapshot: () => Promise.reject(new Error('boom')), watchPaths: () => [] },
+      pollMs: 60_000,
+    });
+    const srv = createHttpServer({ hub: hub2, staticDir: tmpdir() });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const b = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      hub2.start();
+      await vi.waitFor(() => expect(hub2.ready()).toBe(true));
+      const res = await fetch(`${b}/api/snapshot`);
+      expect(res.status).toBe(200);
+      expect((await res.json()).agents).toEqual([]);
+      const ac = new AbortController();
+      const ev = await fetch(`${b}/events`, { signal: ac.signal });
+      const { value } = await ev.body!.getReader().read();
+      expect(new TextDecoder().decode(value)).toMatch(/^event: snapshot\ndata: \{"at":\d+,"agents":\[\]\}\n\n$/);
+      ac.abort();
+    } finally {
+      hub2.stop();
+      srv.closeAllConnections();
+      await new Promise((r) => srv.close(r));
+    }
   });
 });

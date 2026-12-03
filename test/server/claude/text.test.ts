@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanText, lastSentence } from '../../../src/server/sources/claude/text.js';
+import { cleanText, collapseText, lastSentence } from '../../../src/server/sources/claude/text.js';
 
 describe('text', () => {
   it('strips bold and collapses whitespace', () => {
@@ -24,5 +24,12 @@ describe('text', () => {
     expect(lastSentence('Jag har läst filerna. **Väntar på dig:** vilken väg\nvill du ta?'))
       .toBe('Väntar på dig: vilken väg vill du ta?');
     expect(lastSentence('Bara en fråga?')).toBe('Bara en fråga?');
+  });
+});
+
+describe('collapseText', () => {
+  it('only collapses whitespace and shortens', () => {
+    expect(collapseText('  rm  *.js\n  __init__.py **x** ')).toBe('rm *.js __init__.py **x**');
+    expect(collapseText('abcdef', 4)).toBe('abc…');
   });
 });

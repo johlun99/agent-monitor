@@ -1,10 +1,20 @@
+import { maskSecrets } from './secrets.js';
+
 const BASH_MAX = 60;
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 const basename = (p: string): string => p.replace(/\/+$/, '').split('/').pop() || p;
 
-/** A short, human summary of a tool call's input (spec 7.3, "Aktivitet"). Unknown tools → undefined. */
+/**
+ * A short, human summary of a tool call's input (spec 7.3, "Aktivitet"), with obvious secrets
+ * masked before anything is shortened. Unknown tools → undefined.
+ */
 export function summarizeToolInput(tool: string, input: Record<string, unknown>): string | undefined {
+  const target = rawTarget(tool, input);
+  return target === undefined ? undefined : maskSecrets(target);
+}
+
+function rawTarget(tool: string, input: Record<string, unknown>): string | undefined {
   switch (tool) {
     case 'Read':
     case 'Edit':
@@ -15,8 +25,9 @@ export function summarizeToolInput(tool: string, input: Record<string, unknown>)
       return p && basename(p);
     }
     case 'Bash': {
-      const cmd = str(input.command)?.replace(/\s+/g, ' ').trim();
-      if (!cmd) return undefined;
+      const raw = str(input.command);
+      if (!raw) return undefined;
+      const cmd = maskSecrets(raw.replace(/\s+/g, ' ').trim());
       return cmd.length > BASH_MAX ? cmd.slice(0, BASH_MAX) + '…' : cmd;
     }
     case 'Grep':

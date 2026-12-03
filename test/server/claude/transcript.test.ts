@@ -94,4 +94,34 @@ describe('transcript', () => {
     expect(s.titles).toEqual({});
     expect(s.lastEventAt).toBe(at('2026-12-02T11:00:01Z'));
   });
+
+  describe('a human prompt clears the last assistant text', () => {
+    const question = assistant('2026-12-02T11:00:00Z', { type: 'text', text: 'Ska jag committa?' });
+
+    it.each([
+      ['a string prompt', user('2026-12-02T11:01:00Z', 'ja')],
+      ['a text block prompt', user('2026-12-02T11:01:00Z', [{ type: 'text', text: 'ja' }])],
+    ])('%s', (_l, reply) => {
+      const t = createTranscriptTracker();
+      t.ingest([question, reply]);
+      expect(t.summary().lastAssistantText).toBeUndefined();
+    });
+
+    it.each([
+      ['a tool_result', user('2026-12-02T11:01:00Z', [toolResult('a')])],
+      ['a meta user line', JSON.stringify({ type: 'user', isMeta: true, timestamp: '2026-12-02T11:01:00Z', message: { role: 'user', content: 'caveat' } })],
+      ['a sidechain user line', JSON.stringify({ type: 'user', isSidechain: true, timestamp: '2026-12-02T11:01:00Z', message: { role: 'user', content: 'sub' } })],
+      ['a blank prompt', user('2026-12-02T11:01:00Z', '   ')],
+    ])('but not %s', (_l, line) => {
+      const t = createTranscriptTracker();
+      t.ingest([question, line]);
+      expect(t.summary().lastAssistantText).toEqual({ text: 'Ska jag committa?', at: at('2026-12-02T11:00:00Z') });
+    });
+
+    it('a later assistant text is kept again', () => {
+      const t = createTranscriptTracker();
+      t.ingest([question, user('2026-12-02T11:01:00Z', 'ja'), assistant('2026-12-02T11:02:00Z', { type: 'text', text: 'Klart?' })]);
+      expect(t.summary().lastAssistantText).toEqual({ text: 'Klart?', at: at('2026-12-02T11:02:00Z') });
+    });
+  });
 });

@@ -21,6 +21,15 @@ describe('activity', () => {
     expect(summarizeToolInput(tool, input)).toBe(expected);
   });
 
+  it('masks secrets before truncating, so a cut never leaves part of a secret', () => {
+    const cmd = `echo ${'1'.repeat(40)} ghp_AbCdEfGhIj1234567890KlMnOp`;
+    expect(summarizeToolInput('Bash', { command: cmd })).toBe(`echo ${'1'.repeat(40)} ghp_•••`);
+    const long = `curl -s -H "Authorization: Bearer ${'t0k'.repeat(30)}" https://api.example.com/v1/things`;
+    expect(summarizeToolInput('Bash', { command: long })).toBe('curl -s -H "Authorization: Bearer •••" https://api.example.c…');
+    expect(summarizeToolInput('Grep', { pattern: 'API_KEY=abc123' })).toBe('API_KEY=•••');
+    expect(summarizeToolInput('WebSearch', { query: 'why sk-ant-api03-AbCdEf1234567890xyz fails' })).toBe('why sk-ant-••• fails');
+  });
+
   it.each([
     ['mcp__claude_ai_Asana__get_task', 'Asana · get_task'],
     ['mcp__plugin_postman_postman__getCollection', 'plugin postman postman · getCollection'],

@@ -42,6 +42,12 @@ export function createHttpServer(o: { hub: SnapshotHub; staticDir: string }): Se
     }
 
     if (rawPath === '/api/snapshot') {
+      // Before the first poll there is nothing real to give: "not loaded yet" is not "0 agents".
+      if (!o.hub.ready()) {
+        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '1' });
+        res.end('Not ready');
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(o.hub.current()));
       return;
@@ -53,7 +59,9 @@ export function createHttpServer(o: { hub: SnapshotHub; staticDir: string }): Se
         'Cache-Control': 'no-store',
         Connection: 'keep-alive',
       });
-      res.write(formatSseEvent('snapshot', o.hub.current()));
+      // Not ready yet: the first poll's snapshot reaches this client through the subscription.
+      if (o.hub.ready()) res.write(formatSseEvent('snapshot', o.hub.current()));
+      else res.flushHeaders();
       const unsubscribe = o.hub.subscribe((s) => res.write(formatSseEvent('snapshot', s)));
       const beat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
       const cleanup = () => {

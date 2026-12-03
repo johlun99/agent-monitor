@@ -15,6 +15,8 @@ export function createSnapshotHub(o: SnapshotHubOptions) {
   const debounceMs = o.debounceMs ?? 150;
   const now = o.now ?? Date.now;
   let snapshot: Snapshot = { at: now(), agents: [] };
+  /** The first poll attempt has finished (succeeded or thrown): until then `snapshot` is a placeholder, not "0 agents". */
+  let isReady = false;
   let lastKey: string | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -38,12 +40,18 @@ export function createSnapshotHub(o: SnapshotHubOptions) {
         }
       }
     } catch {
-      // behåll senaste snapshot
+      // Behåll senaste snapshot. Misslyckas redan första försöket blir den tomma snapshoten ett riktigt
+      // resultat, så att sidan lämnar "laddar" och visar sitt vanliga tomma läge i stället för att hänga.
+      if (running && !isReady) {
+        lastKey = JSON.stringify([]);
+        next = { at: now(), agents: [] };
+      }
     } finally {
       polling = false;
     }
     if (!next) return;
     snapshot = next;
+    isReady = true;
     for (const l of [...listeners]) {
       try {
         l(next);
@@ -87,6 +95,9 @@ export function createSnapshotHub(o: SnapshotHubOptions) {
     },
     current(): Snapshot {
       return snapshot;
+    },
+    ready(): boolean {
+      return isReady;
     },
     subscribe(l: (s: Snapshot) => void): () => void {
       listeners.add(l);

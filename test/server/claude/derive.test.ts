@@ -3,6 +3,7 @@ import { deriveAgent, type DeriveInput } from '../../../src/server/sources/claud
 import type { SessionInfo } from '../../../src/server/sources/claude/sessions.js';
 import type { JobInfo } from '../../../src/server/sources/claude/jobs.js';
 import type { TranscriptSummary } from '../../../src/server/sources/claude/transcript.js';
+import { createTranscriptTracker } from '../../../src/server/sources/claude/transcript.js';
 import { PARKED_AFTER_MS } from '../../../src/shared/model.js';
 
 const NOW = Date.parse('2026-12-02T12:00:00Z');
@@ -82,9 +83,24 @@ describe('derive: background jobs', () => {
     expect(derive({ job: job({ questionSince: NOW - 7 * H - 59 * MIN }) })?.parked).toBe(false);
   });
 
+  it('the parked limit can be configured (parkedAfterMs)', () => {
+    const j = job({ questionSince: NOW - 3 * H });
+    expect(derive({ job: j })?.parked).toBe(false);
+    expect(derive({ job: j, parkedAfterMs: 2 * H })?.parked).toBe(true);
+    expect(derive({ job: j, parkedAfterMs: 3.5 * H })?.parked).toBe(false);
+  });
+
   it('waitingSince in the future → parked false', () => {
     const a = derive({ job: job({ questionSince: NOW + H }) });
     expect(a).toMatchObject({ state: 'waiting', parked: false });
+  });
+
+  it('a live session\'s cwd wins over the job\'s for project and cwd', () => {
+    const a = derive({
+      session: session({ kind: 'bg', jobId: 'j1', cwd: '/Users/x/work/status-board/.claude/worktrees/refresh-and-log' }),
+      job: job({ state: 'done', tempo: 'idle', cwd: '/Users/x/work' }),
+    });
+    expect(a).toMatchObject({ project: 'status-board', cwd: '/Users/x/work/status-board/.claude/worktrees/refresh-and-log' });
   });
 
   it('uses worktree cwd for project', () => {
@@ -111,6 +127,35 @@ describe('derive: interactive sessions', () => {
     const a = derive({ session: session({ status: 'idle' }), transcript: transcript({ lastAssistantText: { text: 'Klart.', at: NOW - MIN } }) });
     expect(a?.state).toBe('idle');
     expect(a?.waitingFor).toBeUndefined();
+  });
+
+  describe('a question in the transcript (tracker + derive)', () => {
+    const ts = (min: number) => new Date(NOW - 60 * MIN + min * MIN).toISOString();
+    const line = (o: Record<string, unknown>) => JSON.stringify(o);
+    const ask = line({ type: 'assistant', timestamp: ts(0), message: { content: [{ type: 'text', text: 'Ska jag committa?' }] } });
+    const turnEnd = (min: number) => line({ type: 'system', subtype: 'turn_duration', timestamp: ts(min) });
+    const fromLines = (lines: string[]) => {
+      const t = createTranscriptTracker();
+      t.ingest(lines);
+      return derive({ session: session({ status: 'idle' }), transcript: t.summary() });
+    };
+
+    it('question → reply → tool-only turn → idle is NOT waiting', () => {
+      const a = fromLines([
+        ask, turnEnd(1),
+        line({ type: 'user', timestamp: ts(2), message: { content: 'ja' } }),
+        line({ type: 'assistant', timestamp: ts(3), message: { content: [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'git commit' } }] } }),
+        line({ type: 'user', timestamp: ts(4), message: { content: [{ type: 'tool_result', tool_use_id: 'b', content: 'ok' }] } }),
+        turnEnd(5),
+      ]);
+      expect(a?.state).toBe('idle');
+      expect(a?.waitingFor).toBeUndefined();
+    });
+
+    it('question as the last conversational message is still waiting', () => {
+      const a = fromLines([ask, turnEnd(1)]);
+      expect(a).toMatchObject({ state: 'waiting', waitingFor: 'Ska jag committa?', waitingSince: NOW - 60 * MIN });
+    });
   });
 
   it('idle with no transcript → idle', () => {
@@ -161,6 +206,28 @@ describe('derive: interactive sessions', () => {
       transcript: transcript({ pendingTool: { id: 'b', name: 'Bash', input: { command: 'npm test' }, since: NOW - 12_000 } }),
     });
     expect(a).toMatchObject({ state: 'waiting', waitingFor: 'Vill köra: Bash npm test', waitingSince: NOW - 10_000, parked: false });
+  });
+
+  it.each([
+    ['Edit', { file_path: '/x/pkg/__init__.py' }, 'Vill köra: Edit __init__.py'],
+    ['Bash', { command: 'rm *.js foo*.ts' }, 'Vill köra: Bash rm *.js foo*.ts'],
+    ['Bash', { command: 'echo `date`  and\n  [x](y)' }, 'Vill köra: Bash echo `date` and [x](y)'],
+    ['Bash', { command: 'mysql -uroot -pS3cret shop' }, 'Vill köra: Bash mysql -uroot -p••• shop'],
+  ] as [string, Record<string, unknown>, string][])('"Vill köra" keeps the command as written (%s %j), only masked', (name, input, text) => {
+    const a = derive({
+      session: session({ status: 'waiting', waitingFor: 'permission prompt' }),
+      transcript: transcript({ pendingTool: { id: 'b', name, input, since: NOW - 10_000 } }),
+    });
+    expect(a?.waitingFor).toBe(text);
+  });
+
+  it('"Vill köra" is shortened to 140 characters', () => {
+    const a = derive({
+      session: session({ status: 'waiting', waitingFor: 'permission prompt' }),
+      transcript: transcript({ pendingTool: { id: 'b', name: 'mcp__x__' + 'y'.repeat(200), input: {}, since: NOW - 10_000 } }),
+    });
+    expect(a?.waitingFor).toHaveLength(140);
+    expect(a?.waitingFor?.endsWith('…')).toBe(true);
   });
 
   it('explicit signal without a pending tool → generic permission text', () => {

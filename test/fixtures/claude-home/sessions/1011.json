@@ -1,0 +1,15 @@
+{
+ "pid": 1011,
+ "sessionId": "job-moved-sess",
+ "cwd": "/Users/x/work/status-board/.claude/worktrees/refresh-and-log",
+ "kind": "bg",
+ "jobId": "job-moved",
+ "name": "Status dashboard",
+ "nameSource": "peer",
+ "status": "idle",
+ "startedAt": 1796198400000,
+ "updatedAt": 1796209200000,
+ "statusUpdatedAt": 1796209200000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

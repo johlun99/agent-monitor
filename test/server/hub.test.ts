@@ -54,6 +54,39 @@ describe('snapshot hub', () => {
     hub.stop();
   });
 
+  it('is not ready until the first poll has completed', async () => {
+    let release!: (a: Agent[]) => void;
+    const source = { id: 'slow', snapshot: () => new Promise<Agent[]>((r) => (release = r)), watchPaths: () => [] };
+    const hub = createSnapshotHub({ source });
+    expect(hub.ready()).toBe(false);
+    hub.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hub.ready()).toBe(false);
+    release([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hub.ready()).toBe(true);
+    expect(hub.current().agents).toEqual([]);
+    hub.stop();
+  });
+
+  it('a failing first poll still makes it ready, with the empty snapshot as a real result', async () => {
+    const source = fakeSource();
+    source.fail = true;
+    const hub = createSnapshotHub({ source });
+    const got = vi.fn();
+    hub.subscribe(got);
+    hub.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hub.ready()).toBe(true);
+    expect(hub.current().agents).toEqual([]);
+    expect(got).toHaveBeenCalledTimes(1);
+    source.fail = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(hub.current().agents).toHaveLength(1);
+    expect(got).toHaveBeenCalledTimes(2);
+    hub.stop();
+  });
+
   it('does not emit when only `at` changed', async () => {
     let t = 1000;
     const hub = createSnapshotHub({ source: fakeSource(), now: () => (t += 500) });

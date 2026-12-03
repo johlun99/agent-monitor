@@ -3,7 +3,7 @@ import { summarizeToolInput, toolLabel } from './activity.js';
 import type { JobInfo } from './jobs.js';
 import { projectName } from './paths.js';
 import type { SessionInfo } from './sessions.js';
-import { cleanText, lastSentence } from './text.js';
+import { cleanText, collapseText, lastSentence } from './text.js';
 import type { TranscriptSummary } from './transcript.js';
 
 export interface DeriveInput {
@@ -14,6 +14,8 @@ export interface DeriveInput {
   subagents: SubAgent[];
   now: number;
   permissionHeuristic: boolean;
+  /** waiting at least this long → parked (default `PARKED_AFTER_MS`) */
+  parkedAfterMs?: number;
 }
 
 /** Heuristic only (behind `permissionHeuristic`, default off): busy with a tool_use unanswered this long. */
@@ -29,9 +31,10 @@ const nonBlank = (s: string | undefined): string | undefined => {
   return c === '' ? undefined : c;
 };
 
+/** The command as written (masked): no markdown stripping, which would eat `__init__` or `*.js`. */
 function wantsToRun(tool: { name: string; input: Record<string, unknown> }): string {
   const target = summarizeToolInput(tool.name, tool.input);
-  return cleanText(`Vill köra: ${toolLabel(tool.name)}${target ? ` ${target}` : ''}`);
+  return collapseText(`Vill köra: ${toolLabel(tool.name)}${target ? ` ${target}` : ''}`);
 }
 
 /** Spec 7.3, background rows. Returns null when the job should not be shown. */
@@ -93,7 +96,8 @@ export function deriveAgent(i: DeriveInput): Agent | null {
   const mode = job ? jobMode(job, hasProcess, now) : sessionMode(session!, transcript, now, i.permissionHeuristic);
   if (!mode) return null;
 
-  const cwd = job?.cwd ?? session!.cwd;
+  // A live session's cwd wins: a finished job's state.json may have lost its worktreePath.
+  const cwd = session?.cwd ?? job!.cwd;
   const project = projectName(cwd);
   const startedAt = session?.startedAt ?? job?.createdAt ?? transcript?.lastEventAt ?? now;
   const lastActivityAt = Math.max(
@@ -117,7 +121,7 @@ export function deriveAgent(i: DeriveInput): Agent | null {
     state: mode.state,
     ...(tool && { activity: { tool: toolLabel(tool.name), ...(target !== undefined && { target }), at: tool.at } }),
     ...(waiting && { waitingFor: mode.waitingFor ?? WAITING_DEFAULT, waitingSince }),
-    parked: waiting && waitingSince !== undefined && now - waitingSince >= PARKED_AFTER_MS,
+    parked: waiting && waitingSince !== undefined && now - waitingSince >= (i.parkedAfterMs ?? PARKED_AFTER_MS),
     hasProcess,
     subagents: i.subagents,
     startedAt,

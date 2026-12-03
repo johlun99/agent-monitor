@@ -1,0 +1,11 @@
+{
+ "sessionId": "job-moved-sess",
+ "cwd": "/Users/x/work",
+ "originCwd": "/Users/x/work",
+ "name": "Status dashboard",
+ "nameSource": "user",
+ "createdAt": "2026-12-02T08:00:00.000Z",
+ "state": "done",
+ "tempo": "idle",
+ "updatedAt": "2026-12-02T11:00:00.000Z"
+}

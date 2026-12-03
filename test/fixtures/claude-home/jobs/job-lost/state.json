@@ -1,0 +1,11 @@
+{
+ "sessionId": "job-lost-sess",
+ "cwd": "/Users/x/work",
+ "name": "Fitness Store - länkar i menyn",
+ "nameSource": "user",
+ "createdAt": "2026-12-02T09:00:00.000Z",
+ "state": "blocked",
+ "tempo": "blocked",
+ "needs": "Vilken länk ska bort?",
+ "updatedAt": "2026-12-02T11:30:00.000Z"
+}

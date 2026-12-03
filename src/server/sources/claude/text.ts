@@ -9,8 +9,17 @@ export function cleanText(s: string, max = 140): string {
     .replace(/`+/g, '') // inline code / fences
     .replace(/\s+/g, ' ')
     .trim();
-  if (plain.length <= max) return plain;
-  return plain.slice(0, Math.max(0, max - 1)) + '…';
+  return shorten(plain, max);
+}
+
+/** Only collapses whitespace and shortens to `max` characters; the text is otherwise kept as written. */
+export function collapseText(s: string, max = 140): string {
+  return shorten(s.replace(/\s+/g, ' ').trim(), max);
+}
+
+function shorten(s: string, max: number): string {
+  if (s.length <= max) return s;
+  return s.slice(0, Math.max(0, max - 1)) + '…';
 }
 
 /** The final sentence of a (markdown) text, cleaned and shortened. */
