@@ -7,11 +7,16 @@ export interface Scene {
   now: number; offline: boolean; agents: SceneAgent[];
   counts: { working: number; waiting: number; parked: number; idle: number };   // waiting excludes parked
   projects: { name: string; hue: number; agentIds: string[] }[];               // stable order: first appearance
+  /** The mouse in CSS px relative to the canvas, and when it last moved (ms, same clock as `now`). Absent while the mouse is outside the window. */
+  pointer?: ScenePointer;
 }
+export interface ScenePointer { x: number; y: number; movedAt: number }
 export interface Layer { canvas: CanvasImageSource; ctx: CanvasRenderingContext2D; resize(w: number, h: number): void }
 export interface ThemeEnv { createLayer(w: number, h: number): Layer }
 export interface Theme {
   id: ThemeId; name: string;
+  /** A full CSS `cursor` value, e.g. `url("data:image/svg+xml,…") 12 12, auto`. Without it the system pointer is shown. */
+  cursor?: string;
   init(env: ThemeEnv): void; resize(v: Viewport): void;
   update(scene: Scene, dt: number): void; render(g: CanvasRenderingContext2D, scene: Scene, t: number): void;
   dispose(): void;

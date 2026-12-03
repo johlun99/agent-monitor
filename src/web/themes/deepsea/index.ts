@@ -4,6 +4,7 @@ import type { LabelRequest } from '../../layout/labels.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { fadeAlpha } from '../shared/fade.js';
 import { placeWithFallback, taskText } from '../shared/labels.js';
+import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
 import { createSeaBackground, type SeaBackground } from './background.js';
@@ -14,6 +15,11 @@ import {
   seaLabelAnchors, seaLabelBounds, seaLineHeights, type SeaLabel,
 } from './labels.js';
 import { deepSeaLayout, zoneOf, type DeepSeaZone } from './positions.js';
+import { DEEPSEA_CURSOR } from './cursor.js';
+import { BUBBLE_TRAIL, drawBubbleTrail } from './bubbles.js';
+
+/** The trail's bubble rings: pale cyan, like the cursor. */
+const BUBBLE_RING = 'rgb(150,225,255)';
 
 export { hudParts } from './hud.js';
 
@@ -49,7 +55,7 @@ interface Body extends SeaLabel {
 }
 
 /** The deep sea theme, plus a test hook. */
-export interface DeepSeaTheme extends Theme {
+export interface DeepSeaTheme extends Theme, TrailHook {
   /** Ids the theme currently keeps per-agent state for (for tests). */
   trackedIds(): string[];
 }
@@ -139,9 +145,12 @@ export function createDeepSeaTheme(): DeepSeaTheme {
     }
   }
 
+  const trail = createTrail(BUBBLE_TRAIL);
+
   return {
     id: 'deepsea',
     name: 'Djuphavet',
+    cursor: DEEPSEA_CURSOR,
     init(env: ThemeEnv) {
       bg = createSeaBackground(env);
       bg.resize(view);
@@ -155,6 +164,7 @@ export function createDeepSeaTheme(): DeepSeaTheme {
       viewDirty = true;
     },
     update(scene, dt) {
+      trail.track(scene.pointer, scene.now, view.s);
       relayout(scene);
       const k = 1 - Math.exp(-1.6 * dt);
       const kr = 1 - Math.exp(-3 * dt);
@@ -223,6 +233,7 @@ export function createDeepSeaTheme(): DeepSeaTheme {
       }
       g.globalAlpha = 1;
 
+      drawBubbleTrail(g, trail, scene.now, view.s, BUBBLE_RING);
       if (scene.offline) drawOfflineVeil(g, view);
       drawSeaHud(g, scene, view);
       if (scene.agents.length === 0) drawEmptyNotice(g, view);
@@ -231,11 +242,13 @@ export function createDeepSeaTheme(): DeepSeaTheme {
       g.globalAlpha = 1;
     },
     dispose() {
+      trail.clear();
       bodies.clear();
       cells.clear();
       bg = undefined;
     },
     trackedIds: () => [...bodies.keys()],
+    trailStats: () => ({ live: trail.live(), drawn: trail.drawn, cap: trail.cap }),
   };
 }
 

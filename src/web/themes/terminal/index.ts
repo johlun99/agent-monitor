@@ -1,5 +1,6 @@
 import type { Point, Rect } from '../../layout/geom.js';
 import type { Viewport } from '../../layout/viewport.js';
+import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
 import { createActivityLog, type ActivityLog } from './activityLog.js';
@@ -15,6 +16,8 @@ import { drawBodies, drawLabels, drawLinks, newNode, type Node, type NodeFrame }
 import { placeNodeLabels } from './placement.js';
 import { createRain, type Rain } from './rain.js';
 import { lookOf, type NodeLook } from './style.js';
+import { TERMINAL_CURSOR } from './cursor.js';
+import { BLOCK_TRAIL, drawBlockTrail } from './afterglow.js';
 
 export { hudParts } from './hud.js';
 
@@ -24,7 +27,7 @@ const LABEL_REFRESH_S = 0.5;
 const ORDER: Record<NodeLook, number> = { parked: 0, idle: 1, working: 2, waiting: 3 };
 const RAIN_ALPHA = 0.5;
 
-export interface TerminalTheme extends Theme {
+export interface TerminalTheme extends Theme, TrailHook {
   /** Ids the theme currently keeps per-agent state for (for tests). */
   trackedIds(): string[];
 }
@@ -105,9 +108,12 @@ export function createTerminalTheme(): TerminalTheme {
     return avoid;
   }
 
+  const trail = createTrail(BLOCK_TRAIL);
+
   return {
     id: 'terminal',
     name: 'Terminalen',
+    cursor: TERMINAL_CURSOR,
     init(env: ThemeEnv) {
       rain = createRain(env);
       crt = createCrt(env);
@@ -132,6 +138,7 @@ export function createTerminalTheme(): TerminalTheme {
       guide.rx = 0;   // snaps to the new ring in the next update
     },
     update(scene, dt) {
+      trail.track(scene.pointer, scene.now, view.s);
       log.ingest(scene);
       relayout(scene);
       clockS += dt;
@@ -204,6 +211,7 @@ export function createTerminalTheme(): TerminalTheme {
       drawLabels(g, draw, nodes, f);
 
       panel.draw(g, areas.log, log.lines(), view, t);
+      drawBlockTrail(g, trail, scene.now, view.s);   // under the scanlines, like everything on the screen
       crt.drawOverlay(g);
       crt.drawGlitch(g, t, areas.net, () => avoidRects(scene));
 
@@ -216,12 +224,14 @@ export function createTerminalTheme(): TerminalTheme {
       g.textBaseline = 'alphabetic';
     },
     dispose() {
+      trail.clear();
       nodes.clear();
       slots.clear();
       rain = undefined;
       crt = undefined;
     },
     trackedIds: () => [...nodes.keys()],
+    trailStats: () => ({ live: trail.live(), drawn: trail.drawn, cap: trail.cap }),
   };
 }
 

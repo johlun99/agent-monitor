@@ -67,6 +67,31 @@ describe('theme host', () => {
     }
   });
 
+  it('applies the theme cursor on switch and falls back to default', () => {
+    const body = { style: { cursor: '' } };
+    const a = { ...fake('deepsea').t, cursor: 'url("data:image/svg+xml,a") 1 1, auto' };
+    const b = fake('terminal', { initThrows: true });
+    const d = fake('debug');
+    const h = createThemeHost({
+      env, view: () => view, log: () => {}, body,
+      getFactory(id) {
+        const f = ({ deepsea: () => a, terminal: b.factory, debug: d.factory } as Partial<Record<ThemeId, ThemeFactory>>)[id];
+        if (!f) throw new Error(`Theme not registered: ${id}`);
+        return f;
+      },
+    });
+    // a broken first theme falls back to debug, which has no cursor of its own
+    expect(h.set('terminal')).toBe('debug');
+    expect(body.style.cursor).toBe('default');
+    expect(h.set('deepsea')).toBe('deepsea');
+    expect(body.style.cursor).toBe(a.cursor);
+    // a failed switch keeps the previous theme and its cursor
+    expect(h.set('terminal')).toBe('deepsea');
+    expect(body.style.cursor).toBe(a.cursor);
+    expect(h.set('debug')).toBe('debug');
+    expect(body.style.cursor).toBe('default');
+  });
+
   it('resize forwards to the current theme', () => {
     const a = fake('deepsea');
     const h = host({ deepsea: a.factory });

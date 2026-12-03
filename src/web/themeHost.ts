@@ -8,6 +8,8 @@ export interface ThemeHostOptions {
   view(): Viewport;
   fallbackId?: ThemeId;
   log?(message: string, error?: unknown): void;
+  /** Gets the active theme's `cursor` (or `default`) after every switch; `document.body` in the app. */
+  body?: { style: { cursor: string } };
 }
 
 /** Owns the active theme. A theme that is missing or fails to start never leaves the page without one. */
@@ -51,6 +53,7 @@ export function createThemeHost(o: ThemeHostOptions) {
         activeId = nextId;
         try { old?.dispose(); } catch (e) { log('dispose of the previous theme failed', e); }
       }
+      if (o.body && theme) o.body.style.cursor = theme.cursor ?? 'default';
       return activeId;
     },
     current: () => theme,

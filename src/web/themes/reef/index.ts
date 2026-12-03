@@ -10,10 +10,16 @@ import {
 } from '../deepsea/labels.js';
 import { fadeAlpha } from '../shared/fade.js';
 import { drawOutlinedText, placeWithFallback, taskText } from '../shared/labels.js';
+import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
 import { ANEMONE_HEIGHT, drawAnemone, drawLedge } from './anemone.js';
 import { reefLayout, zoneOf, type ReefCell, type ReefLayout, type ReefZone } from './positions.js';
+import { REEF_CURSOR } from './cursor.js';
+import { BUBBLE_TRAIL, drawBubbleTrail } from '../deepsea/bubbles.js';
+
+/** The trail's bubble rings: pale aqua, like the cursor. */
+const BUBBLE_RING = 'rgb(130,245,220)';
 
 const STATE_BLEND_MS = 900;
 /** How often labels are re-placed while nothing else changes (task texts change width). */
@@ -63,7 +69,7 @@ interface Reef {
 }
 
 /** The reef theme, plus test hooks. */
-export interface ReefTheme extends Theme {
+export interface ReefTheme extends Theme, TrailHook {
   /** Ids the theme currently keeps per-agent state for (for tests). */
   trackedIds(): string[];
   /** Project names the theme currently keeps scenery state for (for tests). */
@@ -144,9 +150,12 @@ export function createReefTheme(): ReefTheme {
     }
   }
 
+  const trail = createTrail(BUBBLE_TRAIL);
+
   return {
     id: 'reef',
     name: 'Revet',
+    cursor: REEF_CURSOR,
     init(env: ThemeEnv) {
       bg = createSeaBackground(env);
       bg.resize(view);
@@ -161,6 +170,7 @@ export function createReefTheme(): ReefTheme {
       viewDirty = true;
     },
     update(scene, dt) {
+      trail.track(scene.pointer, scene.now, view.s);
       relayout(scene);
       const k = 1 - Math.exp(-1.6 * dt);
       const kr = 1 - Math.exp(-3 * dt);
@@ -314,6 +324,7 @@ export function createReefTheme(): ReefTheme {
       }
       g.globalAlpha = 1;
 
+      drawBubbleTrail(g, trail, scene.now, view.s, BUBBLE_RING);
       if (scene.offline) drawOfflineVeil(g, view);
       drawSeaHud(g, scene, view);
       if (scene.agents.length === 0) drawEmptyNotice(g, view);
@@ -322,12 +333,14 @@ export function createReefTheme(): ReefTheme {
       g.globalAlpha = 1;
     },
     dispose() {
+      trail.clear();
       bodies.clear();
       reefs.clear();
       layout = { cells: new Map(), targets: new Map() };
       bg = undefined;
     },
     trackedIds: () => [...bodies.keys()],
+    trailStats: () => ({ live: trail.live(), drawn: trail.drawn, cap: trail.cap }),
     trackedProjects: () => [...reefs.keys()],
   };
 }

@@ -1,6 +1,7 @@
 import type { Viewport } from '../../layout/viewport.js';
 import { drawSeaLabel, easeSeaLabel, newSeaLabel } from '../deepsea/labels.js';
 import { fadeAlpha } from '../shared/fade.js';
+import { createTrail, type TrailHook } from '../shared/trail.js';
 import { registerTheme } from '../store.js';
 import type { Scene, SceneAgent, Theme, ThemeEnv } from '../theme.js';
 import { createGlowCache, type PlanetLook } from './glow.js';
@@ -11,6 +12,8 @@ import { createSpaceBackground, type SpaceBackground } from './space.js';
 import { planConstellation } from './layout.js';
 import { angleDiff, hashPhase, lookOf, orbitSpeed, type Planet, type Slot, type Sys } from './state.js';
 import { drawOrbits, drawSun, SYSTEM_TILT } from './system.js';
+import { CONSTELLATION_CURSOR } from './cursor.js';
+import { drawSparkTrail, SPARK_TRAIL } from './sparks.js';
 
 export { hudParts } from './hud.js';
 
@@ -23,7 +26,7 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const DEPTH = 0.12;
 
 /** The constellation theme, plus test hooks. */
-export interface ConstellationTheme extends Theme {
+export interface ConstellationTheme extends Theme, TrailHook {
   /** Ids the theme currently keeps per-agent state for. */
   trackedIds(): string[];
   /** A planet's angle and eased orbit radius, and its system's far orbit (for tests). */
@@ -150,9 +153,12 @@ export function createConstellationTheme(): ConstellationTheme {
     drawMoons(g, p.x, p.y, r, moons, glows.get(g, 'moon', p.hue), alpha, t, p.phase);
   }
 
+  const trail = createTrail(SPARK_TRAIL);
+
   return {
     id: 'constellation',
     name: 'Konstellationen',
+    cursor: CONSTELLATION_CURSOR,
     init(env: ThemeEnv) {
       space = createSpaceBackground(env);
       space.resize(view);
@@ -168,6 +174,7 @@ export function createConstellationTheme(): ConstellationTheme {
       viewDirty = true;
     },
     update(scene, dt) {
+      trail.track(scene.pointer, scene.now, view.s);
       frame++;
       relayout(scene);
       for (const sys of systems.values()) sys.energyTarget = 0.35;
@@ -237,6 +244,7 @@ export function createConstellationTheme(): ConstellationTheme {
       g.globalAlpha = 1;
       g.globalCompositeOperation = 'source-over';
 
+      drawSparkTrail(g, trail, scene.now, view.s);
       if (scene.offline) drawOfflineVeil(g, view);
       drawSpaceHud(g, scene, view);
       if (scene.agents.length === 0) drawEmptyNotice(g, view);
@@ -245,6 +253,7 @@ export function createConstellationTheme(): ConstellationTheme {
       g.globalAlpha = 1;
     },
     dispose() {
+      trail.clear();
       planets.clear();
       systems.clear();
       slots.clear();
@@ -252,6 +261,7 @@ export function createConstellationTheme(): ConstellationTheme {
       space = undefined;
     },
     trackedIds: () => [...planets.keys()],
+    trailStats: () => ({ live: trail.live(), drawn: trail.drawn, cap: trail.cap }),
     planetOf(id) {
       const p = planets.get(id);
       const sys = p && systems.get(p.project);

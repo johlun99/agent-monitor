@@ -1,5 +1,5 @@
 import type { Agent, Snapshot } from '../shared/model.js';
-import type { ThemeEnv, ThemeId } from './themes/theme.js';
+import type { ScenePointer, ThemeEnv, ThemeId } from './themes/theme.js';
 import type { Viewport } from './layout/viewport.js';
 import { fitCanvas } from './canvas.js';
 import { startLoop } from './loop.js';
@@ -44,7 +44,7 @@ const env: ThemeEnv = {
     return { canvas: c, ctx, resize(nw, nh) { c.width = Math.max(1, nw); c.height = Math.max(1, nh); } };
   },
 };
-const host = createThemeHost({ getFactory: getThemeFactory, env, view: () => view });
+const host = createThemeHost({ getFactory: getThemeFactory, env, view: () => view, body: document.body });
 let currentId: ThemeId | undefined;
 
 /** `persist` only when the requested theme is the one that actually started. */
@@ -70,6 +70,18 @@ applySize();
 watchDpr();
 new ResizeObserver(applySize).observe(document.documentElement);
 setTheme(resolveThemeId(new URL(location.href), storage, screenKey), false);
+
+// --- mouse: the themes draw a trail behind it; outside the window there is no pointer ---
+const pointer: ScenePointer = { x: 0, y: 0, movedAt: 0 };
+let pointerIn = false;
+window.addEventListener('pointermove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  pointer.x = e.clientX - r.left;
+  pointer.y = e.clientY - r.top;
+  pointer.movedAt = Date.now();
+  pointerIn = true;
+});
+document.documentElement.addEventListener('pointerleave', () => { pointerIn = false; });
 
 // --- keys: 1–4 pick a theme, T cycles, S toggles the simulator ---
 window.addEventListener('keydown', (e) => {
@@ -100,6 +112,7 @@ startLoop({
       offline = cur.offline;
     }
     const scene = builder.build(snapshot, offline, now);
+    if (pointerIn) scene.pointer = pointer;
     g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     g.clearRect(0, 0, view.w, view.h);
     theme.update(scene, dt);
