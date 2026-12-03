@@ -1,0 +1,14 @@
+{
+ "pid": 1002,
+ "sessionId": "s-idleq",
+ "cwd": "/Users/x/personal/ai-monitor",
+ "kind": "interactive",
+ "name": "ai-monitor-2",
+ "nameSource": "derived",
+ "status": "idle",
+ "startedAt": 1796205600000,
+ "updatedAt": 1796211005000,
+ "statusUpdatedAt": 1796211005000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

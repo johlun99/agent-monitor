@@ -1,0 +1,5 @@
+{"type": "custom-title", "customTitle": "Fixa sync", "sessionId": "s-busy"}
+{"type": "user", "timestamp": "2026-12-02T11:58:00.000Z", "message": {"role": "user", "content": "fixa sync"}}
+{"type": "assistant", "timestamp": "2026-12-02T11:58:10.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Jag tittar."}, {"type": "tool_use", "id": "tu1", "name": "Edit", "input": {"file_path": "/Users/x/work/shop-api/app/Sync.php", "old_string": "a", "new_string": "b"}}]}}
+{"type": "user", "timestamp": "2026-12-02T11:58:11.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "ok"}]}}
+{"type":"assistant","timestamp":"2026-12-02T11:58:12

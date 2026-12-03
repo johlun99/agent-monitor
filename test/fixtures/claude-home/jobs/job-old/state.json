@@ -1,0 +1,14 @@
+{
+ "sessionId": "job-old-sess",
+ "cwd": "/Users/x/work",
+ "name": "API migration",
+ "nameSource": "user",
+ "detail": "Johans eget svar: kör på",
+ "createdAt": "2026-11-20T09:00:00.000Z",
+ "state": "blocked",
+ "tempo": "blocked",
+ "needs": "Granska PR:en",
+ "updatedAt": "2026-12-02T09:00:00.000Z",
+ "worktreePath": "/Users/x/work/status-board/.claude/worktrees/refresh",
+ "worktreeBranch": "refresh"
+}

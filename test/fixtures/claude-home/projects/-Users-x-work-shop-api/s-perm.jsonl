@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-12-02T11:59:00.000Z", "message": {"role": "user", "content": "kör testerna"}}
+{"type": "assistant", "timestamp": "2026-12-02T11:59:50.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "tb1", "name": "Bash", "input": {"command": "npm test", "description": "run tests"}}]}}

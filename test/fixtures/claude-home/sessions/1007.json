@@ -1,0 +1,15 @@
+{
+ "pid": 1007,
+ "sessionId": "job-active-sess",
+ "cwd": "/Users/x/personal/ai-monitor",
+ "kind": "bg",
+ "jobId": "job-active",
+ "name": "AI - Monitor",
+ "nameSource": "peer",
+ "status": "busy",
+ "startedAt": 1796202000000,
+ "updatedAt": 1796212740000,
+ "statusUpdatedAt": 1796212740000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

@@ -1,0 +1,13 @@
+{
+ "pid": 999999,
+ "sessionId": "s-dead",
+ "cwd": "/Users/x/work/shop-api",
+ "kind": "interactive",
+ "name": "död",
+ "nameSource": "user",
+ "status": "busy",
+ "startedAt": 1796122800000,
+ "updatedAt": 1796122800000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

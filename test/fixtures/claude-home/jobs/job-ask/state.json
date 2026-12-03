@@ -1,0 +1,15 @@
+{
+ "sessionId": "job-ask-sess",
+ "cwd": "/Users/x/work/fitness-store",
+ "name": "Fitness Store - länkar",
+ "nameSource": "user",
+ "detail": "Johans eget svar: kör på",
+ "createdAt": "2026-12-02T09:00:00.000Z",
+ "state": "blocked",
+ "tempo": "blocked",
+ "needsAsk": {
+  "id": "q2",
+  "text": "Vilken miljö?"
+ },
+ "updatedAt": "2026-12-02T11:00:00.000Z"
+}

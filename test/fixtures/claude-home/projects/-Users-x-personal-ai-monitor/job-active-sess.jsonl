@@ -1,0 +1,3 @@
+{"type": "custom-title", "customTitle": "AI - Monitor", "sessionId": "job-active-sess"}
+{"type": "assistant", "timestamp": "2026-12-02T11:58:30.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "tg1", "name": "Grep", "input": {"pattern": "createTailReader"}}]}}
+{"type": "user", "timestamp": "2026-12-02T11:58:31.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tg1", "content": "ok"}]}}

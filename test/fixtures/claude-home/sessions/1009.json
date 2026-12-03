@@ -1,0 +1,14 @@
+{
+ "pid": 1009,
+ "sessionId": "s-wt",
+ "cwd": "/Users/x/work/shop-api/.claude/worktrees/c",
+ "kind": "interactive",
+ "name": "shop-api-c1",
+ "nameSource": "derived",
+ "status": "idle",
+ "startedAt": 1796209200000,
+ "updatedAt": 1796211600000,
+ "statusUpdatedAt": 1796211600000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

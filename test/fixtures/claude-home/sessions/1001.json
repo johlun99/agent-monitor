@@ -1,0 +1,14 @@
+{
+ "pid": 1001,
+ "sessionId": "s-busy",
+ "cwd": "/Users/x/work/shop-api",
+ "kind": "interactive",
+ "name": "shop-api-1",
+ "nameSource": "derived",
+ "status": "busy",
+ "startedAt": 1796209200000,
+ "updatedAt": 1796212691000,
+ "statusUpdatedAt": 1796212680000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

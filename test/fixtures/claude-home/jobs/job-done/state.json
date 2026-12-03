@@ -1,0 +1,11 @@
+{
+ "sessionId": "job-done-sess",
+ "cwd": "/Users/x/work/shop-api",
+ "name": "Klart jobb",
+ "nameSource": "user",
+ "detail": "Johans eget svar: kör på",
+ "createdAt": "2026-12-02T09:00:00.000Z",
+ "state": "done",
+ "tempo": "idle",
+ "updatedAt": "2026-12-02T08:00:00.000Z"
+}

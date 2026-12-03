@@ -1,0 +1,12 @@
+{
+ "pid": 1004,
+ "sessionId": "s-spare",
+ "cwd": "/Users/x",
+ "kind": "interactive",
+ "status": "idle",
+ "spare": true,
+ "startedAt": 1796209200000,
+ "updatedAt": 1796209200000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

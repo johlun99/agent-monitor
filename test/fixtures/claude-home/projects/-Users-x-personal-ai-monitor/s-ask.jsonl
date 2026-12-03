@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-12-02T11:49:00.000Z", "message": {"role": "user", "content": "planera"}}
+{"type": "assistant", "timestamp": "2026-12-02T11:50:00.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "tq1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Vilket tema först?", "header": "Tema", "multiSelect": false, "options": []}, {"question": "Andra frågan?", "header": "B", "multiSelect": false, "options": []}]}}]}}

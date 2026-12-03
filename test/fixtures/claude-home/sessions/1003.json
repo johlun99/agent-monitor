@@ -1,0 +1,14 @@
+{
+ "pid": 1003,
+ "sessionId": "s-ask",
+ "cwd": "/Users/x/personal/ai-monitor",
+ "kind": "interactive",
+ "name": "Frågvis",
+ "nameSource": "user",
+ "status": "busy",
+ "startedAt": 1796202000000,
+ "updatedAt": 1796212200000,
+ "statusUpdatedAt": 1796212200000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

@@ -1,0 +1,14 @@
+{
+ "pid": 1005,
+ "sessionId": "s-parked",
+ "cwd": "/Users/x/personal/ai-monitor",
+ "kind": "interactive",
+ "name": "ai-monitor-0e",
+ "nameSource": "derived",
+ "status": "busy",
+ "parkedJobId": "job-active",
+ "startedAt": 1796198400000,
+ "updatedAt": 1796202000000,
+ "version": "2.1.331",
+ "entrypoint": "cli"
+}

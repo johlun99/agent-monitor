@@ -1,0 +1,4 @@
+{"type": "ai-title", "aiTitle": "Monitor-datakälla", "sessionId": "s-idleq"}
+{"type": "user", "timestamp": "2026-12-02T11:29:00.000Z", "message": {"role": "user", "content": "hur ser det ut?"}}
+{"type": "assistant", "timestamp": "2026-12-02T11:30:00.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Jag har läst filerna. **Väntar på dig:** vilken väg\nvill du ta?"}]}}
+{"type": "system", "subtype": "turn_duration", "timestamp": "2026-12-02T11:30:01.000Z", "durationMs": 60000}
