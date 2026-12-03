@@ -1,12 +1,50 @@
+import type { Exec } from './app-state.mjs';
 export declare const BUNDLE_NAME: string;
+export declare const BUNDLE_ID: string;
+export declare const DEFAULT_LABEL: string;
+export declare function parseLabel(label: string): string;
+export declare function repoDirFrom(scriptUrl: string): string;
 export declare function shellQuote(s: string): string;
 export declare function infoPlist(o: { version: string }): string;
-export declare function launcherScript(o: { repoDir: string; nodePath: string }): string;
+export declare function launcherScript(o: {
+  repoDir: string;
+  nodePath: string;
+  label: string;
+  plistPath: string;
+  port: number;
+  logFile: string;
+}): string;
+export declare function serverWrapperScript(o: { repoDir: string; nodePath: string }): string;
+export declare function launchAgentPlist(o: {
+  label: string;
+  wrapperPath: string;
+  repoDir: string;
+  logFile: string;
+  port: number;
+  claudeHome?: string;
+}): string;
 export declare function installBundle(o: {
   dest: string;
   repoDir: string;
   nodePath: string;
   nodeVersion?: string;
+  launchAgentsDir?: string;
+  label?: string;
+  port?: number;
+  logFile?: string;
+  claudeHome?: string;
+  legacyPidFile?: string;
+  uid?: number;
+  exec?: Exec;
+  log?: (message: string) => void;
 }): Promise<string>;
-export declare const BUNDLE_ID: string;
-export declare function repoDirFrom(scriptUrl: string): string;
+export declare function uninstallBundle(o: {
+  dest: string;
+  launchAgentsDir?: string;
+  label?: string;
+  uid?: number;
+  exec?: Exec;
+  log?: (message: string) => void;
+  logFile: string;
+  profileDir: string;
+}): Promise<void>;
