@@ -1,0 +1,102 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { pipeline } from 'node:stream';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { extname, resolve, sep } from 'node:path';
+import { formatSseEvent } from './sse.js';
+import type { SnapshotHub } from './hub.js';
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.map': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const HEARTBEAT_MS = 15_000;
+
+export function createHttpServer(o: { hub: SnapshotHub; staticDir: string }): Server {
+  const root = resolve(o.staticDir);
+
+  const server: Server = createServer((req, res) => {
+    // Skydd mot DNS-rebinding: bara lokala värdnamn med rätt port
+    const port = (server.address() as AddressInfo | null)?.port;
+    const host = req.headers.host?.toLowerCase();
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden');
+      return;
+    }
+    const rawPath = (req.url ?? '/').split('?')[0]!.split('#')[0]!;
+
+    const isGet = req.method === 'GET';
+    if (!isGet && !(req.method === 'HEAD' && rawPath !== '/events')) {
+      res.writeHead(405, { Allow: rawPath === '/events' ? 'GET' : 'GET, HEAD' }).end();
+      return;
+    }
+
+    if (rawPath === '/api/snapshot') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(o.hub.current()));
+      return;
+    }
+
+    if (rawPath === '/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-store',
+        Connection: 'keep-alive',
+      });
+      res.write(formatSseEvent('snapshot', o.hub.current()));
+      const unsubscribe = o.hub.subscribe((s) => res.write(formatSseEvent('snapshot', s)));
+      const beat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
+      const cleanup = () => {
+        clearInterval(beat);
+        unsubscribe();
+      };
+      res.on('close', cleanup);
+      res.on('error', cleanup);
+      return;
+    }
+
+    void serveStatic(rawPath, root, req.method === 'HEAD', res);
+  });
+  return server;
+}
+
+async function serveStatic(
+  rawPath: string,
+  root: string,
+  head: boolean,
+  res: import('node:http').ServerResponse,
+): Promise<void> {
+  const notFound = () => res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return void notFound();
+  }
+  if (decoded.includes('\0')) return void notFound();
+  if (decoded.endsWith('/')) decoded += 'index.html';
+  const file = resolve(root, '.' + decoded);
+  if (!file.startsWith(root + sep)) return void notFound();
+  try {
+    const st = await stat(file);
+    if (!st.isFile()) return void notFound();
+    res.writeHead(200, {
+      'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'Content-Length': st.size,
+    });
+    if (head) return void res.end();
+    pipeline(createReadStream(file), res, () => {});
+  } catch {
+    notFound();
+  }
+}

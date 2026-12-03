@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { request, type Server } from 'node:http';
+import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createHttpServer } from '../../src/server/http.js';
+import type { Snapshot } from '../../src/shared/model.js';
+
+function fakeHub() {
+  let snap: Snapshot = { at: 1, agents: [] };
+  const ls = new Set<(s: Snapshot) => void>();
+  return {
+    start() {}, stop() {},
+    current: () => snap,
+    subscribe(l: (s: Snapshot) => void) { ls.add(l); return () => void ls.delete(l); },
+    count: () => ls.size,
+    push(s: Snapshot) { snap = s; ls.forEach((l) => l(s)); },
+  };
+}
+
+let server: Server;
+let hub: ReturnType<typeof fakeHub>;
+let base: string;
+let port: number;
+
+beforeEach(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aim-'));
+  mkdirSync(join(dir, 'web', 'assets'), { recursive: true });
+  writeFileSync(join(dir, 'web', 'index.html'), '<h1>hi</h1>');
+  writeFileSync(join(dir, 'package.json'), '{}');
+  mkdirSync(join(dir, 'web2'));
+  writeFileSync(join(dir, 'web2', 'x.txt'), 'secret');
+  hub = fakeHub();
+  server = createHttpServer({ hub, staticDir: join(dir, 'web') });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  port = (server.address() as AddressInfo).port;
+  base = `http://127.0.0.1:${port}`;
+});
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+});
+
+function rawGet(path: string, method = 'GET', headers: Record<string, string> = {}): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(base);
+    request({ host: u.hostname, port: u.port, path, method, headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode!);
+    }).on('error', reject).end();
+  });
+}
+
+describe('http server', () => {
+  it('binds to 127.0.0.1', () => {
+    expect((server.address() as AddressInfo).address).toBe('127.0.0.1');
+  });
+
+  it('serves /api/snapshot as json', async () => {
+    const res = await fetch(`${base}/api/snapshot`);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    expect(await res.json()).toEqual({ at: 1, agents: [] });
+  });
+
+  it('serves index.html at /', async () => {
+    const res = await fetch(`${base}/`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('<h1>hi</h1>');
+  });
+
+  it('streams an initial snapshot and then a change over /events', async () => {
+    const ac = new AbortController();
+    const res = await fetch(`${base}/events`, { signal: ac.signal });
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const read = async (n: number) => {
+      while ((buf.match(/event: snapshot/g) ?? []).length < n) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value);
+      }
+    };
+    await read(1);
+    expect(buf).toContain('event: snapshot\ndata: {"at":1,"agents":[]}\n\n');
+    hub.push({ at: 2, agents: [] });
+    await read(2);
+    expect(buf).toContain('"at":2');
+    ac.abort();
+  });
+
+  it('sends a heartbeat ping every 15 s and stops on disconnect', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const ac = new AbortController();
+      const res = await fetch(`${base}/events`, { signal: ac.signal });
+      const reader = res.body!.getReader();
+      const dec = new TextDecoder();
+      await reader.read(); // initial snapshot
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(15_000);
+      const { value } = await reader.read();
+      expect(dec.decode(value)).toBe(': ping\n\n');
+      ac.abort();
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects traversal', async () => {
+    for (const p of ['/../../etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '/assets/..%2f..%2fpackage.json']) {
+      expect(await rawGet(p), p).toBe(404);
+    }
+  });
+
+  it('rejects sibling-prefix paths', async () => {
+    for (const p of ['/../web2/x.txt', '/%2e%2e/web2/x.txt', '/..%2fweb2%2fx.txt']) {
+      expect(await rawGet(p), p).toBe(404);
+    }
+  });
+
+  it('rejects foreign Host headers with 403 on every route', async () => {
+    for (const path of ['/', '/api/snapshot', '/events']) {
+      expect(await rawGet(path, 'GET', { Host: `evil.example:${port}` }), path).toBe(403);
+      expect(await rawGet(path, 'GET', { Host: 'evil.example' }), path).toBe(403);
+    }
+    expect(hub.count()).toBe(0);
+    expect(await rawGet('/api/snapshot', 'GET', { Host: `127.0.0.1:${port}` })).toBe(200);
+    expect(await rawGet('/api/snapshot', 'GET', { Host: `localhost:${port}` })).toBe(200);
+    expect(await rawGet('/api/snapshot', 'GET', { Host: `LocalHost:${port}` })).toBe(200);
+  });
+
+  it('allows HEAD on /api/snapshot but not /events, without subscribing or setting timers', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      expect(await rawGet('/api/snapshot', 'HEAD')).toBe(200);
+      expect(await rawGet('/events', 'HEAD')).toBe(405);
+      expect(hub.count()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unsubscribes from the hub when an /events client disconnects', async () => {
+    const ac = new AbortController();
+    const res = await fetch(`${base}/events`, { signal: ac.signal });
+    await res.body!.getReader().read();
+    expect(hub.count()).toBe(1);
+    ac.abort();
+    await vi.waitFor(() => expect(hub.count()).toBe(0));
+  });
+
+  it('rejects POST with 405', async () => {
+    expect((await fetch(`${base}/`, { method: 'POST' })).status).toBe(405);
+  });
+});
