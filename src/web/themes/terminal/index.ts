@@ -13,7 +13,7 @@ import {
   drawHub, drawRingGuides, networkSlots, nodeFontSize, nodeRadius, onNetwork, ringGeometry, terminalAreas,
   type Ring, type TerminalAreas,
 } from './network.js';
-import { drawBodies, drawLabels, drawLinks, newNode, type Node, type NodeFrame } from './nodes.js';
+import { drawBodies, drawLabels, drawLinks, newNode, updatePackets, type Node, type NodeFrame } from './nodes.js';
 import { placeNodeLabels } from './placement.js';
 import { createRain, type Rain } from './rain.js';
 import { lookOf, type NodeLook } from './style.js';
@@ -170,6 +170,7 @@ export function createTerminalTheme(): TerminalTheme {
         }
         easeLabel(nd, kp, kl);
       }
+      updatePackets(nodes, scene.agents, dt);
       for (const [id, nd] of nodes) if (nd.seen !== frame) nodes.delete(id);
       panel.update(scene, dt);
       // the ring guides follow the ring when it grows or shrinks

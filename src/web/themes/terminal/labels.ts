@@ -6,6 +6,12 @@ import { clamp, MONO, nodeColor, phosphor, phosphorDim, type NodeLook } from './
 
 export const AWAITING = 'AWAITING INPUT';
 
+/** A token rate for a label: `800/min` below 1000, else one decimal and k, like `5.1k/min`. */
+export function formatRate(tpm: number): string {
+  const r = Math.round(tpm);
+  return r < 1000 ? `${r}/min` : `${(tpm / 1000).toFixed(1)}k/min`;
+}
+
 /**
  * The blink of `AWAITING INPUT` (0.5..1): on for most of a 1.8 s cycle, then a short soft dip, like an old amber
  * monitor's cursor rather than a flashing alarm.
@@ -21,13 +27,15 @@ export interface NodeLabel {
   lx: number; ly: number; px: number; py: number; labelA: number; taskA: number;
   hidden: boolean; showTask: boolean;
   name: string; task: string;
+  /** The token rate shown right-aligned on the name row (`''` for none), set by the placement pass. */
+  rate: string;
   /** Request box (with margin) width and name-block height for the current look. */
   w: number; headH: number;
   waiting: boolean;
 }
 
 export function newNodeLabel(): NodeLabel {
-  return { lx: 0, ly: 0, px: Infinity, py: 0, labelA: 0, taskA: 0, hidden: false, showTask: false, name: '', task: '', w: 0, headH: 0, waiting: false };
+  return { lx: 0, ly: 0, px: Infinity, py: 0, labelA: 0, taskA: 0, hidden: false, showTask: false, name: '', task: '', rate: '', w: 0, headH: 0, waiting: false };
 }
 
 export interface LabelMetrics { fs: number; lineH: number; taskH: number; padX: number; padY: number; gap: number }
@@ -39,14 +47,24 @@ export function labelMetrics(fs: number): LabelMetrics {
 const nameFont = (fs: number) => `600 ${fs}px ${MONO}`;
 const taskFont = (fs: number) => `${fs * 0.86}px ${MONO}`;
 
-/** Truncates the texts to `maxW` and sizes the box. Sets `g.font`. */
+/** Space between the name and the rate on the name row. */
+const rateGap = (m: LabelMetrics) => m.fs * 1.2;
+
+/**
+ * Truncates the texts to `maxW` and sizes the box. A `rate` goes right-aligned on the name row: the name gives way
+ * for it (down to half of `maxW`) and its width is part of the box. Sets `g.font`.
+ */
 export function measureNodeLabel(
   g: CanvasRenderingContext2D, l: NodeLabel, name: string, task: string, waiting: boolean, maxW: number, m: LabelMetrics,
+  rate = '',
 ): void {
   const measure = (t: string) => g.measureText(t).width;
+  g.font = taskFont(m.fs);
+  const extra = rate ? measure(rate) + rateGap(m) : 0;
+  l.rate = rate;
   g.font = nameFont(m.fs);
-  l.name = truncateToWidth(name, maxW, measure);
-  let w = measure(l.name);
+  l.name = truncateToWidth(name, rate ? Math.max(maxW * 0.5, maxW - extra) : maxW, measure);
+  let w = measure(l.name) + extra;
   g.font = taskFont(m.fs);
   l.task = truncateToWidth(task, maxW, measure);
   w = Math.max(w, measure(l.task));
@@ -168,6 +186,16 @@ export function drawNodeLabel(g: CanvasRenderingContext2D, l: NodeLabel, m: Labe
   g.font = nameFont(m.fs);
   g.fillStyle = nodeColor(o.look, o.hue, idle ? 0.7 + 0.3 * o.flash : 1, waiting ? 4 : 10 + 12 * o.flash);
   g.fillText(l.name, tx, by);
+  if (l.rate && o.look === 'working') {
+    // the token rate, right-aligned on the name row in a lower alpha (the node colour, never amber)
+    g.font = taskFont(m.fs);
+    g.textAlign = 'right';
+    g.globalAlpha = a * 0.62;
+    g.fillStyle = nodeColor('working', o.hue, 1, 6);
+    g.fillText(l.rate, box.x + box.w - m.padX, by);
+    g.textAlign = 'left';
+    g.globalAlpha = a;
+  }
   if (l.waiting) {
     by += m.lineH;
     g.font = taskFont(m.fs);

@@ -4,9 +4,9 @@ import type { LabelRequest } from '../../layout/labels.js';
 import type { Viewport } from '../../layout/viewport.js';
 import { placeWithFallback, taskText } from '../shared/labels.js';
 import type { Scene } from '../theme.js';
-import { applyPlacement, labelAnchor, labelRequest, measureNodeLabel, obstacle, type LabelMetrics, type NodeLabel } from './labels.js';
+import { applyPlacement, formatRate, labelAnchor, labelRequest, measureNodeLabel, obstacle, type LabelMetrics, type NodeLabel } from './labels.js';
 import { BRANCH_R, labelMaxWidth, type Ring } from './network.js';
-import { lookOf, type NodeLook } from './style.js';
+import { lookOf, showsRate, type NodeLook } from './style.js';
 
 /** Waiting labels are never hidden and keep their question; parked ones are not on the network. */
 const PRIORITY: Record<NodeLook, number> = { waiting: 100, working: 50, idle: 30, parked: 10 };
@@ -40,7 +40,7 @@ export function placeNodeLabels(
       fixed.push(obstacle(p.x + ux * L * 0.6, p.y + uy * L * 0.6, L * 1.3, L * 1.3));
     }
     const task = look === 'working' ? `> ${taskText(a, scene.now)}` : taskText(a, scene.now);
-    measureNodeLabel(g, l, a.name, task, look === 'waiting', maxW, m);
+    measureNodeLabel(g, l, a.name, task, look === 'waiting', maxW, m, showsRate(a) ? formatRate(a.tokensPerMin!) : '');
     const clear = nodeR * 1.6 + (subs ? nodeR * BRANCH_R : 0);
     reqs.push(labelRequest(a.id, l, m, labelAnchor(l, m, p.x, p.y, ux, uy, clear), PRIORITY[look]));
     alt.set(a.id, labelAnchor(l, m, p.x, p.y, -ux, -uy, nodeR * 1.6));

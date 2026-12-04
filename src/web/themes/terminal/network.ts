@@ -162,15 +162,64 @@ export function drawRingGuides(
   g.globalAlpha = 1;
 }
 
+/** The most token packets one link carries, and the most on the whole network. */
+export const MAX_PACKETS = 8;
+export const MAX_PACKETS_TOTAL = 150;
+
+/** Packets on a link for `tpm` tokens per minute: 1 at 100/min, 4 at 1000/min, 8 from about 30000/min; 0 for no rate. */
+export function packetCount(tpm: number): number {
+  if (!(tpm > 0)) return 0;
+  return Math.min(MAX_PACKETS, Math.max(1, Math.round(1 + 2.5 * Math.log10(tpm / 100))));
+}
+
+/** Seconds a packet takes from node to hub: slow at a low rate, 1.1 s at the fastest. */
+export const packetTravelS = (tpm: number) => clamp(3.2 - (0.35 * tpm) / 1000, 1.1, 3.2);
+
+/**
+ * Scales the per-link packet counts down proportionally so they sum to at most `total`, keeping at least 1 for
+ * every link that had any (when there are more such links than `total`, they keep 1 each). Under the cap the
+ * counts are returned as they are.
+ */
+export function capPackets(counts: readonly number[], total = MAX_PACKETS_TOTAL): number[] {
+  let sum = 0;
+  for (const c of counts) sum += c;
+  if (sum <= total) return counts.slice();
+  const k = total / sum;
+  const out = counts.map((c) => (c > 0 ? Math.max(1, Math.floor(c * k)) : 0));
+  let over = out.reduce((a, b) => a + b, 0) - total;
+  while (over > 0) {
+    // trim the largest link first, one packet at a time, never below 1
+    let big = -1;
+    for (let i = 0; i < out.length; i++) if (out[i] > 1 && (big < 0 || out[i] > out[big])) big = i;
+    if (big < 0) break;
+    out[big]--;
+    over--;
+  }
+  return out;
+}
+
+/** How the packet level of a link eases: packets per second added or removed (a change takes about 0.5 s). */
+export const PACKET_RAMP = 12;
+
+/** The order slots fill in, so any count is spread over the link rather than bunched at one end. */
+const SLOT_ORDER = [0, 4, 2, 6, 1, 5, 3, 7];
+
 export interface LinkStyle {
   look: NodeLook; hue: number; alpha: number; t: number; phase: number;
   /** Seconds since the latest tool call of this agent (a bright packet runs node → hub), or Infinity. */
   sinceTool: number;
+  /**
+   * Token packets on this link (0..8, eased, so a fractional last packet is partly faded in) and how far they
+   * have travelled (cycles). Left out (an old server without rates), a working link keeps two decorative packets
+   * flowing out instead.
+   */
+  packets?: number; packetPhase?: number;
 }
 
 /**
- * The link from the hub edge to a node. Working: a flowing dashed line with two packets travelling out, plus a
- * bright packet back to the hub right after each tool call. Waiting: a frozen amber dashed line (paused, waiting
+ * The link from the hub edge to a node. Working: a flowing dashed line with token packets travelling in to the hub
+ * (two decorative ones travelling out when the rate is unknown), plus a bright packet back to the hub right after
+ * each tool call. Waiting: a frozen amber dashed line (paused, waiting
  * for input). Idle: a faint solid line. Draws additively.
  */
 export function drawLink(
@@ -202,10 +251,28 @@ export function drawLink(
   if (o.look !== 'working') return;
   const ps = Math.max(2, 0.75 * s);
   g.fillStyle = nodeColor('working', o.hue, 0.9, 10);
-  for (let k = 0; k < 2; k++) {
-    const u = (o.t * 0.32 + k * 0.5 + o.phase * 0.1) % 1;
-    g.globalAlpha = o.alpha * Math.sin(u * Math.PI);
-    g.fillRect(x0 + (x1 - x0) * u - ps / 2, y0 + (y1 - y0) * u - ps / 2, ps, ps);
+  if (o.packets === undefined) {
+    for (let k = 0; k < 2; k++) {
+      const u = (o.t * 0.32 + k * 0.5 + o.phase * 0.1) % 1;
+      g.globalAlpha = o.alpha * Math.sin(u * Math.PI);
+      g.fillRect(x0 + (x1 - x0) * u - ps / 2, y0 + (y1 - y0) * u - ps / 2, ps, ps);
+    }
+  } else {
+    // token packets, node → hub: a core and a faint halo each (no shadowBlur), fading in and out along the link
+    const base = (o.packetPhase ?? 0) + o.phase * 0.1;
+    const gs = ps * 2.4;
+    for (let j = 0; j < MAX_PACKETS; j++) {
+      const level = clamp(o.packets - j, 0, 1);
+      if (!(level > 0.01)) break;
+      const u = (base + SLOT_ORDER[j] / MAX_PACKETS) % 1;   // 0 at the node, 1 at the hub
+      const px = x1 + (x0 - x1) * u;
+      const py = y1 + (y0 - y1) * u;
+      const a = o.alpha * level * Math.sin(u * Math.PI);
+      g.globalAlpha = a * 0.28;
+      g.fillRect(px - gs / 2, py - gs / 2, gs, gs);
+      g.globalAlpha = a;
+      g.fillRect(px - ps / 2, py - ps / 2, ps, ps);
+    }
   }
   if (o.sinceTool < 0.9) {
     // the tool call's result travelling home

@@ -51,3 +51,11 @@ export function clock(ms: number): string {
   const p = (n: number) => (n < 10 ? `0${n}` : String(n));
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
+
+/** A working agent with a token rate shows it on its label. */
+export const showsRate = (a: Pick<SceneAgent, 'state' | 'parked' | 'tokensPerMin'>) =>
+  lookOf(a) === 'working' && a.tokensPerMin !== undefined && a.tokensPerMin > 0;
+
+/** Token packets only run on a live, working agent that burned tokens in the last minute (rate 0 or no process: none). */
+export const spawnsPackets = (a: Pick<SceneAgent, 'state' | 'parked' | 'hasProcess' | 'tokensPerMin'>) =>
+  a.hasProcess && lookOf(a) === 'working' && a.tokensPerMin !== undefined && a.tokensPerMin > 0;
