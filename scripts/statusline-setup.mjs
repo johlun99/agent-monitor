@@ -35,9 +35,20 @@ if (current && typeof current === 'object' && current.statusLine !== undefined) 
 const command = `"${process.execPath}" "${script}"`;
 const snippet = { statusLine: { type: 'command', command } };
 const backupDir = join(home, 'Library', 'Application Support', 'ai-monitor', 'backup');
-const js = `const fs=require('fs');const f=process.argv[1];const s=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):{};s.statusLine=${JSON.stringify(snippet.statusLine)};fs.writeFileSync(f,JSON.stringify(s,null,2)+'\\n')`;
+// One node -e does guard, backup and write: it refuses if a statusLine appeared since this line was printed, and the
+// backup gets a unique timestamped name (COPYFILE_EXCL) so a repeated paste never replaces the original backup.
+const js = [
+  "const fs=require('fs'),path=require('path');const f=process.argv[1],dir=process.argv[2];",
+  "const s=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):{};",
+  "if(s.statusLine!==undefined){console.error('statusLine finns redan');process.exit(1)}",
+  "if(fs.existsSync(f)){fs.mkdirSync(dir,{recursive:true});",
+  "const t=new Date().toISOString().replace(/[-:T]/g,'').replace('.','-').slice(0,18);",
+  "fs.copyFileSync(f,path.join(dir,'settings.json.'+t+'.bak'),fs.constants.COPYFILE_EXCL)}",
+  `s.statusLine=${JSON.stringify(snippet.statusLine)};`,
+  "fs.writeFileSync(f,JSON.stringify(s,null,2)+'\\n')",
+].join('');
 const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
-const bang = `!mkdir -p ${q(backupDir)} && { [ ! -f ${q(settings)} ] || cp ${q(settings)} ${q(join(backupDir, 'settings.json.bak'))}; } && ${q(process.execPath)} -e ${q(js)} ${q(settings)}`;
+const bang = `!${q(process.execPath)} -e ${q(js)} ${q(settings)} ${q(backupDir)}`;
 
 console.log(`Lägg till i ${settings}:\n`);
 console.log(JSON.stringify(snippet, null, 2));

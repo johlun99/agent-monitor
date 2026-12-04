@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseRateLimits, formatStatusLine, writeUsage, dataDir } from '../../scripts/statusline.mjs';
@@ -144,5 +144,78 @@ describe('statusline-setup', () => {
     expect(r.stdout).toContain('Varning');
     expect(r.stdout).not.toContain('\n!');
     expect(JSON.parse(readFileSync(join(tmp, 'settings.json'), 'utf8'))).toEqual({ statusLine: { type: 'command', command: 'x' } });
+  });
+});
+
+describe('fix round 1', () => {
+  const l = parseRateLimits(snake)!;
+
+  it('removes its tmp file and throws when the rename fails', () => {
+    const dir = join(tmp, 'usage');
+    mkdirSync(join(dir, 'latest.json'), { recursive: true }); // a directory in the way makes renameSync fail
+    expect(() => writeUsage(dir, l, 1000)).toThrow();
+    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('parallel runs against one dir all exit 0 and leave valid files', async () => {
+    const dir = join(tmp, 'par');
+    const runs = Array.from({ length: 8 }, () => new Promise<number | null>((done) => {
+      const c = spawn(process.execPath, [SCRIPT], { env: { AI_MONITOR_DATA_DIR: dir } });
+      c.on('close', done);
+      c.stdin.end(JSON.stringify(snake));
+    }));
+    expect(await Promise.all(runs)).toEqual(Array(8).fill(0));
+    expect(JSON.parse(readFileSync(join(dir, 'latest.json'), 'utf8')).fiveHour.pct).toBe(64);
+    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('gives up on stdin that is never closed and exits 0 within 3 s', async () => {
+    const t0 = Date.now();
+    const code = await new Promise<number | null>((done) => {
+      const c = spawn(process.execPath, [SCRIPT], { env: { AI_MONITOR_DATA_DIR: join(tmp, 'd') }, stdio: ['pipe', 'pipe', 'pipe'] });
+      c.on('close', done);
+    });
+    expect(code).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
+  describe('the pasted ! line', () => {
+    const home = () => join(tmp, 'home');
+    const settingsFile = () => join(tmp, 'settings.json');
+    const bangLine = () => {
+      const r = spawnSync(process.execPath, [SETUP, `--settings=${settingsFile()}`], { encoding: 'utf8', env: { ...process.env, HOME: home() } });
+      return r.stdout.split('\n').find((x) => x.startsWith('!'))!.slice(1);
+    };
+    const paste = (line: string) => spawnSync('bash', ['-c', line], { encoding: 'utf8', env: { ...process.env, HOME: home() } });
+    const backups = () => {
+      const dir = join(home(), 'Library', 'Application Support', 'ai-monitor', 'backup');
+      return existsSync(dir) ? readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8')) : [];
+    };
+
+    it('refuses to overwrite a statusLine added after the line was printed', () => {
+      writeFileSync(settingsFile(), JSON.stringify({ model: 'x' }));
+      const line = bangLine();
+      const mine = JSON.stringify({ model: 'x', statusLine: { type: 'command', command: 'mine' } });
+      writeFileSync(settingsFile(), mine);
+      const r = paste(line);
+      expect(r.status).toBe(1);
+      expect(readFileSync(settingsFile(), 'utf8')).toBe(mine);
+      expect(backups()).toEqual([]);
+    });
+
+    it('a second paste does not replace the first backup', () => {
+      const original = JSON.stringify({ model: 'x' });
+      writeFileSync(settingsFile(), original);
+      const line = bangLine();
+      expect(paste(line).status).toBe(0);
+      expect(JSON.parse(readFileSync(settingsFile(), 'utf8')).statusLine.type).toBe('command');
+      const modified = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+      delete modified.statusLine; // let the second paste through the guard
+      writeFileSync(settingsFile(), JSON.stringify({ ...modified, extra: 1 }));
+      expect(paste(line).status).toBe(0);
+      const b = backups();
+      expect(b).toHaveLength(2);
+      expect(b).toContain(original);
+    });
   });
 });

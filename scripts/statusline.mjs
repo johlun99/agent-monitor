@@ -4,7 +4,7 @@
 // Writes only under the data dir (default ~/Library/Application Support/ai-monitor/usage), never under ~/.claude.
 // AI_MONITOR_STATUSLINE_DEBUG_KEYS=1 also writes stdin-keys.json: the sorted key paths of the input, without values.
 import {
-  appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync,
+  appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const MAX_STDIN = 1024 * 1024;
 const PRUNE_ABOVE = 256 * 1024;
+const STDIN_DEADLINE_MS = 2000;
 const KEEP_MS = 8 * 86400000;
 
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -58,12 +59,22 @@ function lastRow(file) {
   try { return JSON.parse(lines[lines.length - 1]); } catch { return undefined; }
 }
 
+// Unique tmp name per process: several Claude sessions refresh in parallel. The tmp file is removed on failure.
+function atomicWrite(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* ignore */ }
+    throw e;
+  }
+}
+
 export function writeUsage(dir, l, now) {
   mkdirSync(dir, { recursive: true });
   const latest = join(dir, 'latest.json');
-  const tmp = `${latest}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ at: now, fiveHour: l.fiveHour, sevenDay: l.sevenDay }));
-  renameSync(tmp, latest);
+  atomicWrite(latest, JSON.stringify({ at: now, fiveHour: l.fiveHour, sevenDay: l.sevenDay }));
 
   const samples = join(dir, 'samples.jsonl');
   const five = l.fiveHour.pct;
@@ -77,9 +88,7 @@ export function writeUsage(dir, l, now) {
     const kept = readFileSync(samples, 'utf8').split('\n').filter((line) => {
       try { return JSON.parse(line).at >= now - KEEP_MS; } catch { return false; }
     });
-    const pruned = `${samples}.tmp`;
-    writeFileSync(pruned, kept.length ? `${kept.join('\n')}\n` : '');
-    renameSync(pruned, samples);
+    atomicWrite(samples, kept.length ? `${kept.join('\n')}\n` : '');
   }
 }
 
@@ -97,26 +106,31 @@ function keyPaths(v, prefix, out) {
   return out;
 }
 
+// Async read with a deadline: a parent that never closes stdin must not hang the statusline.
 function readStdin() {
-  const chunks = [];
-  let total = 0;
-  const buf = Buffer.alloc(65536);
-  for (;;) {
-    let n;
-    try { n = readSync(0, buf, 0, buf.length, null); } catch (e) {
-      if (e && e.code === 'EAGAIN') continue;
-      break; // EOF on some platforms, or no stdin
-    }
-    if (n === 0) break;
-    chunks.push(Buffer.from(buf.subarray(0, n)));
-    total += n;
-    if (total >= MAX_STDIN) break;
-  }
-  return Buffer.concat(chunks).subarray(0, MAX_STDIN).toString('utf8');
+  return new Promise((done) => {
+    const chunks = [];
+    let total = 0;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      done(Buffer.concat(chunks).subarray(0, MAX_STDIN).toString('utf8'));
+    };
+    const timer = setTimeout(finish, STDIN_DEADLINE_MS);
+    process.stdin.on('data', (c) => {
+      chunks.push(c);
+      total += c.length;
+      if (total >= MAX_STDIN) finish();
+    });
+    process.stdin.on('end', finish);
+    process.stdin.on('error', finish);
+  });
 }
 
-function main() {
-  const raw = readStdin();
+async function main() {
+  const raw = await readStdin();
   if (!raw.trim()) return;
   const input = JSON.parse(raw);
   const now = Date.now();
@@ -134,6 +148,6 @@ function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { main(); } catch { /* never fail the statusline */ }
-  process.exitCode = 0;
+  try { await main(); } catch { /* never fail the statusline */ }
+  process.exit(0); // also drops a stdin that was never closed
 }
