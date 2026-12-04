@@ -67,6 +67,12 @@ describe('computeLimits projection', () => {
     expect(r2.projection).toBeDefined(); // -70 ignored; -20 and 0 span 20 min
     expect(r2.projection?.ratePerHour).toBe(72);
   });
+  it('a burst followed by rest does not warn: the latest reading is the end point of the fit', () => {
+    // Samples only exist when a percentage changes: 30 at -55 min and 36 at -45 min, then nothing while it rested.
+    const r = computeLimits(latest({ at: NOW - MIN }, 36, NOW + 120 * MIN), s([-55, 30], [-45, 36]), NOW);
+    expect(r.projection?.beforeReset).toBe(false);
+    expect(r.projection?.ratePerHour).toBeLessThan(12);
+  });
   it('needs 2 samples spanning at least 10 min', () => {
     expect(computeLimits(latest(), s([0, 64]), NOW).projection).toBeUndefined();
     expect(computeLimits(latest(), s([-9, 60], [0, 64]), NOW).projection).toBeUndefined();

@@ -410,3 +410,33 @@ describe('terminal usage panel during the U transition', () => {
     });
   }
 });
+
+describe('terminal usage chart newest bar', () => {
+  it('draws the partial newest bucket in a lower alpha than the others', () => {
+    const v = makeViewport(2560, 1440, 2);
+    const scene = simScene(9, 7);
+    const p = createUsagePanel();
+    p.update(scene);
+    const base = createRecordingContext();
+    const rects: { x: number; w: number; alpha: number }[] = [];
+    const g = new Proxy(base, {
+      get(t, k) {
+        if (k === 'fillRect') return (x: number, y: number, w: number, h: number) => { rects.push({ x, w, alpha: base.globalAlpha }); base.fillRect(x, y, w, h); };
+        return Reflect.get(t, k);
+      },
+      set: (t, k, val) => Reflect.set(t, k, val),
+    });
+    p.draw(g, terminalAreas(v, 1).usage!, usageFor(scene), v, scene.now, 1);
+    // The bars share one width (the most common one); the newest has the largest x.
+    const count = new Map<number, number>();
+    for (const r of rects) count.set(r.w, (count.get(r.w) ?? 0) + 1);
+    const bw = [...count.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+    const bars = rects.filter((r) => r.w === bw);
+    const maxX = Math.max(...bars.map((r) => r.x));
+    const newest = bars.filter((r) => r.x === maxX);
+    const older = bars.filter((r) => r.x !== maxX);
+    expect(newest.length).toBeGreaterThan(0);
+    expect(older.length).toBeGreaterThan(0);
+    expect(Math.max(...newest.map((r) => r.alpha))).toBeLessThan(Math.min(...older.map((r) => r.alpha)));
+  });
+});

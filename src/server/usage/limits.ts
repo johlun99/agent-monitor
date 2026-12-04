@@ -23,6 +23,10 @@ export function computeLimits(latest: RawLatest, samples: Sample[], now: number)
 
   const from = Math.max(now - HOUR, session.resetsAt - 5 * HOUR);
   const pts = samples.filter((p) => p.at >= from && p.at <= now);
+  // The statusline only writes a sample when a percentage changes, so after a burst and some rest the last sample is
+  // old. The latest reading is the current end point of the fit (skipped when it duplicates the last sample).
+  const lastAt = pts.length ? Math.max(...pts.map((p) => p.at)) : -Infinity;
+  if (latest.at >= from && latest.at <= now && latest.at > lastAt) pts.push({ at: latest.at, five: session.pct, seven: sevenDay.pct });
   if (pts.length < 2) return out;
   const t0 = Math.min(...pts.map((p) => p.at));
   if (Math.max(...pts.map((p) => p.at)) - t0 < MIN_SPAN_MS) return out;

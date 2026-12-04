@@ -396,3 +396,23 @@ describe('token tracker budget', () => {
     expect(total(t)).toBe(100);
   });
 });
+
+describe('token tracker project names that collide with Object.prototype', () => {
+  it('keeps constructor, toString and __proto__ as numeric own properties', async () => {
+    for (const name of ['constructor', 'toString', '__proto__']) {
+      await writeSession(`s-${name}`, [
+        assistant({ id: `${name}-1`, at: NOW - 30_000, tokens: 700, cwd: `/Users/x/work/${name}` }),
+        assistant({ id: `${name}-2`, at: NOW - 20_000, tokens: 300, cwd: `/Users/x/work/${name}` }),
+      ], { project: `-Users-x-work-${name}` });
+    }
+    const t = createTokenTracker({ projectsDir: dir, now });
+    await t.step();
+    const b = t.buckets(NOW, 300_000, 60);
+    const last = JSON.parse(JSON.stringify(b[59])) as { byProject: Record<string, unknown> };
+    for (const name of ['constructor', 'toString', '__proto__']) {
+      expect(Object.prototype.hasOwnProperty.call(b[59]!.byProject, name)).toBe(true);
+      expect(Object.getOwnPropertyDescriptor(b[59]!.byProject, name)?.value).toBe(1000);
+      expect(Object.getOwnPropertyDescriptor(last.byProject, name)?.value).toBe(1000);
+    }
+  });
+});

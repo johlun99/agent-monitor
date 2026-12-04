@@ -181,7 +181,7 @@ export function drawRingGuides(
 export const MAX_PACKETS = 8;
 export const MAX_PACKETS_TOTAL = 150;
 
-/** Packets on a link for `tpm` tokens per minute: 1 at 100/min, 4 at 1000/min, 8 from about 30000/min; 0 for no rate. */
+/** Packets on a link for `tpm` tokens per minute: 1 at 100/min, 4 at 1000/min, 8 from about 40000/min; 0 for no rate. */
 export function packetCount(tpm: number): number {
   if (!(tpm > 0)) return 0;
   return Math.min(MAX_PACKETS, Math.max(1, Math.round(1 + 2.5 * Math.log10(tpm / 100))));

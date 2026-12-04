@@ -480,8 +480,11 @@ export function createUsagePanel(): UsagePanel {
             for (let i = 0; i < C.n; i++) {
               const h = s.h[i] * gh;
               if (!(h > 0.3)) continue;
+              // the newest bucket is still filling up: dimmer, so its short bar does not read as a dip
+              g.globalAlpha = i === C.n - 1 ? alpha * 0.45 : alpha;
               g.fillRect(cx + i * slot + (slot - bw) / 2, base - s.below[i] * gh - h, bw, h);
             }
+            g.globalAlpha = alpha;
           }
           if (C.any) {
             g.font = `${fs * 0.8}px ${MONO}`;

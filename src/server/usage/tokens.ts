@@ -311,15 +311,16 @@ export function createTokenTracker(o: {
     },
     buckets(now_, bucketMs, n) {
       const first = Math.floor(now_ / bucketMs) * bucketMs - (n - 1) * bucketMs;
-      const out: TokenBucket[] = Array.from({ length: n }, (_, i) => ({ at: first + i * bucketMs, byProject: {} }));
+      // A Map per bucket: a project named "constructor" or "__proto__" must not hit Object.prototype.
+      const acc: Map<string, number>[] = Array.from({ length: n }, () => new Map());
       for (const [name, minutes] of projects) {
         for (const [k, v] of minutes) {
           const i = Math.floor((k - first) / bucketMs);
           if (i < 0 || i >= n || k > now_) continue;
-          out[i]!.byProject[name] = (out[i]!.byProject[name] ?? 0) + v;
+          acc[i]!.set(name, (acc[i]!.get(name) ?? 0) + v);
         }
       }
-      return out;
+      return acc.map((m, i): TokenBucket => ({ at: first + i * bucketMs, byProject: Object.fromEntries(m) }));
     },
     nowPerMin(now_) {
       const all = new Map<number, number>();
