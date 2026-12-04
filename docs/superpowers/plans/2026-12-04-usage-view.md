@@ -472,8 +472,10 @@ dämpat grönt. Skalan är 0 till max av staplarna, avrundat uppåt.
 - **Våg 3, i följd:** Task 6 och sedan Task 7. Båda ändrar `network.ts`.
 - **Efter våg 3:**
   1. Slutgranskning med review-skillen.
-  2. Johan lägger in statusraden på riktigt.
-  3. `npm run install-app` och manuellt test:
+  2. `npm run build` i huvudcheckouten (den som appen kör från) innan appen startas om; launchern bygger bara om när
+     `dist/` saknas och `install-app` bygger inte, så annars kör den gamla servern och webben kvar.
+  3. Johan lägger in statusraden på riktigt (`npm run statusline`).
+  4. `npm run install-app` och manuellt test:
      - panelen visas och döljs med `U`;
      - paketen följer en agent som förbrukar mycket;
      - prognosen syns;

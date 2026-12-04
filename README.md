@@ -74,7 +74,7 @@ ready-to-paste `!` line that backs the file up to `~/Library/Application Support
 key. The script itself only reads that file; you run the line. If a `statusLine` already exists it warns instead.
 
 Data goes to `~/Library/Application Support/ai-monitor/usage/` (`AI_MONITOR_DATA_DIR` overrides it; never under
-`~/.claude`): `latest.json` and `samples.jsonl` (a row only when a percentage changes, pruned to 8 days).
+`~/.claude`): `latest.json` and `samples.jsonl` (a row only when a percentage changes; rows older than 8 days are pruned once the file grows past 256 KB).
 Nothing is sent anywhere. `AI_MONITOR_STATUSLINE_DEBUG_KEYS=1` also writes `stdin-keys.json`, the key paths of the
 input without values, to confirm the field names.
 
@@ -82,6 +82,13 @@ The server reads that directory (`latest.json`, `samples.jsonl`) for the limits 
 transcripts under `<CLAUDE_HOME>/projects`. Tokens are `input_tokens + output_tokens + cache_creation_input_tokens`;
 cache reads are not counted, and each `message.id` counts once per session. Subagent tokens go to the parent session.
 The usage fields of the snapshot (`usage`, `tokensPerMin`) are recomputed and broadcast at most every 5 seconds.
+
+### After updating
+
+After pulling or merging into the checkout the app runs from, run `npm run build` there (under `nvm use 22`), then
+reopen AI Monitor. The launcher only rebuilds when `dist/` is missing and `install-app` does not build, so without this
+the old server and web keep running and the usage panel does not appear. With the new build in place the launcher sees
+the new build id at `/api/health` and restarts the server. Only then add the statusline (`npm run statusline`).
 
 ## Recovery: stall watchdog, health-checked launcher
 
