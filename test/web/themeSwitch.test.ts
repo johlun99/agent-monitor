@@ -63,6 +63,16 @@ describe('keyAction', () => {
     expect(keyAction(key('s'), 'deepsea')).toEqual({ kind: 'sim' });
   });
 
+  it('U toggles the usage panel, in either case', () => {
+    expect(keyAction(key('u'), 'terminal')).toEqual({ kind: 'usage' });
+    expect(keyAction(key('U'), 'reef')).toEqual({ kind: 'usage' });
+    expect(keyAction(key('u'), undefined)).toEqual({ kind: 'usage' });
+    expect(keyAction(key('u', { repeat: true }), 'terminal')).toBeUndefined();
+    expect(keyAction(key('u', { metaKey: true }), 'terminal')).toBeUndefined();
+    expect(keyAction(key('u', { ctrlKey: true }), 'terminal')).toBeUndefined();
+    expect(keyAction(key('u', { altKey: true }), 'terminal')).toBeUndefined();
+  });
+
   it('ignores auto-repeat and modified keys', () => {
     expect(keyAction(key('2', { repeat: true }), 'deepsea')).toBeUndefined();
     expect(keyAction(key('t', { repeat: true }), 'deepsea')).toBeUndefined();

@@ -3,7 +3,7 @@ import type { ScenePointer, ThemeEnv, ThemeId } from './themes/theme.js';
 import type { Viewport } from './layout/viewport.js';
 import { fitCanvas } from './canvas.js';
 import { startLoop } from './loop.js';
-import { resolveThemeId, saveThemeId } from './prefs.js';
+import { loadUsagePanel, resolveThemeId, saveThemeId, saveUsagePanel } from './prefs.js';
 import { createSceneBuilder } from './scene.js';
 import { createSimulator } from './simulator.js';
 import { createStore, type Store } from './store.js';
@@ -96,10 +96,12 @@ window.addEventListener('pointermove', (e) => {
 });
 document.documentElement.addEventListener('pointerleave', () => { pointerIn = false; });
 
-// --- keys: 1–4 pick a theme, T cycles, S toggles the simulator (auto-repeat ignored) ---
+// --- keys: 1–4 pick a theme, T cycles, S toggles the simulator, U the usage panel (auto-repeat ignored) ---
+let usagePanel = loadUsagePanel(storage);
 window.addEventListener('keydown', (e) => {
   const action = keyAction(e, currentId);
   if (action?.kind === 'theme') setTheme(action.id, true);
+  else if (action?.kind === 'usage') { usagePanel = !usagePanel; saveUsagePanel(storage, usagePanel); }
   else if (action?.kind === 'sim') {
     if (sim) { sim = undefined; getStore(); }
     else { simCount = simCount > 0 ? simCount : SIM_TOGGLE_COUNT; sim = createSimulator({ count: simCount, seed, start: Date.now() }); }
@@ -122,7 +124,7 @@ startLoop({
       snapshot = cur.snapshot;
       offline = cur.offline;
     }
-    const scene = builder.build(snapshot, offline, now);
+    const scene = builder.build(snapshot, offline, now, usagePanel);
     if (pointerIn) scene.pointer = pointer;
     g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     g.clearRect(0, 0, view.w, view.h);

@@ -17,3 +17,14 @@ export function resolveThemeId(url: URL, storage: Storage | undefined, screenKey
 export function saveThemeId(storage: Storage | undefined, screenKey: string, id: ThemeId): void {
   try { storage?.setItem(key(screenKey), id); } catch { /* storage blocked */ }
 }
+
+const USAGE_KEY = 'ai-monitor.usagePanel';
+
+/** Whether the usage panel is shown: on unless the user turned it off with U. Never throws. */
+export function loadUsagePanel(storage: Storage | undefined): boolean {
+  try { return storage?.getItem(USAGE_KEY) !== '0'; } catch { return true; }
+}
+
+export function saveUsagePanel(storage: Storage | undefined, on: boolean): void {
+  try { storage?.setItem(USAGE_KEY, on ? '1' : '0'); } catch { /* storage blocked */ }
+}

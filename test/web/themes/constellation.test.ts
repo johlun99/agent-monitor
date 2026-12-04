@@ -196,7 +196,7 @@ describe('constellation', () => {
     const theme = createConstellationTheme();
     theme.init(createTestEnv());
     theme.resize(makeViewport(1440, 2560, 1));
-    const empty: Scene = { now: START, offline: false, agents: [], counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [] };
+    const empty: Scene = { now: START, offline: false, agents: [], counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [], usagePanel: true };
     const a = withTextSpy();
     theme.update(empty, 1 / 30);
     theme.render(a.g, empty, 0);

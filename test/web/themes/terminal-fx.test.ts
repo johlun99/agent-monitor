@@ -122,7 +122,7 @@ function parkedAgent(id: string): SceneAgent {
   };
 }
 const sceneOf = (agents: SceneAgent[]): Scene =>
-  ({ now: START, offline: false, agents, counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [] });
+  ({ now: START, offline: false, agents, counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [], usagePanel: true });
 
 describe('terminal log panel', () => {
   const v = makeViewport(2560, 1440, 2);

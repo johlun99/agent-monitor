@@ -93,4 +93,20 @@ describe('scene', () => {
       expect(createSceneBuilder().build(snap(0, [agent('a')]), false, 1000).loading).toBe(false);
     });
   });
+
+  it('carries usage and tokensPerMin into the scene; usagePanel defaults to true', () => {
+    const usage = { burn: { bucketMs: 60000, buckets: [], nowPerMin: 1200 }, top: [{ agentId: 'a', tokensPerMin: 1200 }] };
+    const b = createSceneBuilder();
+    const s = b.build({ at: 0, agents: [agent('a', { tokensPerMin: 1200 })], usage }, false, 1000);
+    expect(s.usage).toBe(usage);
+    expect(s.agents[0].tokensPerMin).toBe(1200);
+    expect(s.usagePanel).toBe(true);
+    expect(b.build({ at: 0, agents: [agent('a')], usage }, false, 2000, false).usagePanel).toBe(false);
+  });
+
+  it('without usage, scene.usage is undefined', () => {
+    const b = createSceneBuilder();
+    expect(b.build(snap(0, [agent('a')]), false, 0).usage).toBeUndefined();
+    expect(b.build(null, false, 0).usage).toBeUndefined();
+  });
 });

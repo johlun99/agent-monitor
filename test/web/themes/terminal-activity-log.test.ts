@@ -13,7 +13,7 @@ function agent(id: string, o: Partial<SceneAgent> = {}): SceneAgent {
 }
 
 function scene(now: number, agents: SceneAgent[]): Scene {
-  return { now, offline: false, agents, counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [] };
+  return { now, offline: false, agents, counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [], usagePanel: true };
 }
 
 /** A log that has already seen `agents` once (the baseline), so later ingests only report changes. */

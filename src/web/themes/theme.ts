@@ -1,4 +1,4 @@
-import type { Agent, AgentState } from '../../shared/model.js';
+import type { Agent, AgentState, Usage } from '../../shared/model.js';
 import type { Viewport } from '../layout/viewport.js';
 
 export type ThemeId = 'deepsea' | 'terminal' | 'constellation' | 'reef' | 'debug';
@@ -11,6 +11,10 @@ export interface Scene {
   loading?: boolean;
   /** The mouse in CSS px relative to the canvas, and when it last moved (ms, same clock as `now`). Absent while the mouse is outside the window. */
   pointer?: ScenePointer;
+  /** Token usage from the snapshot; absent when the server has none (or in a build without it). */
+  usage?: Usage;
+  /** The `U` toggle: whether a theme that draws usage should show it. Themes without a usage view ignore it. */
+  usagePanel: boolean;
 }
 export interface ScenePointer { x: number; y: number; movedAt: number }
 export interface Layer { canvas: CanvasImageSource; ctx: CanvasRenderingContext2D; resize(w: number, h: number): void }

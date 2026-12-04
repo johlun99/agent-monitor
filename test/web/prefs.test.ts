@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveThemeId, saveThemeId } from '../../src/web/prefs.js';
+import { loadUsagePanel, resolveThemeId, saveThemeId, saveUsagePanel } from '../../src/web/prefs.js';
 
 const mem = (init: Record<string, string> = {}): Storage => {
   const m = new Map(Object.entries(init));
@@ -46,5 +46,25 @@ describe('prefs', () => {
     saveThemeId(s, '1728x1117', 'terminal');
     expect(s.getItem('ai-monitor.theme.1728x1117')).toBe('terminal');
     expect(() => saveThemeId(undefined, 'a', 'reef')).not.toThrow();
+  });
+});
+
+describe('usage panel pref', () => {
+  it('is on by default, also without storage', () => {
+    expect(loadUsagePanel(mem())).toBe(true);
+    expect(loadUsagePanel(undefined)).toBe(true);
+  });
+  it('remembers the choice under ai-monitor.usagePanel', () => {
+    const s = mem();
+    saveUsagePanel(s, false);
+    expect(s.getItem('ai-monitor.usagePanel')).toBe('0');
+    expect(loadUsagePanel(s)).toBe(false);
+    saveUsagePanel(s, true);
+    expect(loadUsagePanel(s)).toBe(true);
+  });
+  it('survives a storage that throws', () => {
+    expect(loadUsagePanel(throwing)).toBe(true);
+    expect(() => saveUsagePanel(throwing, false)).not.toThrow();
+    expect(() => saveUsagePanel(undefined, false)).not.toThrow();
   });
 });

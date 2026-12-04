@@ -19,9 +19,9 @@ export function themeForScreen(
   return id === currentId ? undefined : id;
 }
 
-export type KeyAction = { kind: 'theme'; id: ThemeId } | { kind: 'sim' } | undefined;
+export type KeyAction = { kind: 'theme'; id: ThemeId } | { kind: 'sim' } | { kind: 'usage' } | undefined;
 
-/** 1–4 pick a theme, T cycles, S toggles the simulator. Auto-repeat and modified keys do nothing. */
+/** 1–4 pick a theme, T cycles, S toggles the simulator, U the usage panel. Auto-repeat and modified keys do nothing. */
 export function keyAction(
   e: { key: string; repeat: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, currentId: ThemeId | undefined,
 ): KeyAction {
@@ -34,6 +34,7 @@ export function keyAction(
     return { kind: 'theme', id: THEME_ORDER[(i + 1) % THEME_ORDER.length] };
   }
   if (k === 's') return { kind: 'sim' };
+  if (k === 'u') return { kind: 'usage' };
   return undefined;
 }
 

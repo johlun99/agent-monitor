@@ -1,10 +1,10 @@
-import { FADE_OUT_MS, type Agent } from '../shared/model.js';
+import { FADE_OUT_MS, type Agent, type Usage } from '../shared/model.js';
 import { projectHue } from '../shared/color.js';
 import type { Scene, SceneAgent } from './themes/theme.js';
 
 export interface SceneBuilder {
   /** `snapshot` is null until the first one has arrived: the scene is then empty and `loading` (unless offline). */
-  build(snapshot: { at: number; agents: Agent[] } | null, offline: boolean, now: number): Scene;
+  build(snapshot: { at: number; agents: Agent[]; usage?: Usage } | null, offline: boolean, now: number, usagePanel?: boolean): Scene;
 }
 
 /** Derives transitions (in / out / state change) from successive snapshots. Stateful, so one per window. */
@@ -13,7 +13,7 @@ export function createSceneBuilder(): SceneBuilder {
   const projectOrder: string[] = [];
 
   return {
-    build(snapshot, offline, now) {
+    build(snapshot, offline, now, usagePanel = true) {
       const present = new Set<string>();
       for (const a of snapshot?.agents ?? []) {
         present.add(a.id);
@@ -46,7 +46,7 @@ export function createSceneBuilder(): SceneBuilder {
       const projects = projectOrder
         .map((name) => ({ name, hue: projectHue(name), agentIds: agents.filter((a) => a.project === name).map((a) => a.id) }))
         .filter((p) => p.agentIds.length > 0);
-      return { now, offline, loading: snapshot === null && !offline, agents, counts, projects };
+      return { now, offline, loading: snapshot === null && !offline, agents, counts, projects, usage: snapshot?.usage, usagePanel };
     },
   };
 }

@@ -253,7 +253,7 @@ describe('reef', () => {
     const theme = createReefTheme();
     theme.init(createTestEnv());
     theme.resize(makeViewport(1728, 1117, 2));
-    const empty: Scene = { now: START, offline: false, agents: [], counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [] };
+    const empty: Scene = { now: START, offline: false, agents: [], counts: { working: 0, waiting: 0, parked: 0, idle: 0 }, projects: [], usagePanel: true };
     const texts: string[] = [];
     const base = createRecordingContext();
     const g = new Proxy(base, {

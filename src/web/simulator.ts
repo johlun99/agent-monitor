@@ -1,4 +1,4 @@
-import { PARKED_AFTER_MS, type Agent, type AgentState, type Snapshot, type SubAgent } from '../shared/model.js';
+import { PARKED_AFTER_MS, type Agent, type AgentState, type Snapshot, type SubAgent, type Usage, type UsageBucket } from '../shared/model.js';
 
 export const SIM_STEP_MS = 3000;
 
@@ -23,6 +23,20 @@ function mulberry(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** A stable hash of integers to [0, 1): the usage numbers must not draw from the agents' random stream. */
+function hash01(...xs: number[]): number {
+  let h = 0x811c9dc5;
+  for (const x of xs) h = Math.imul(h ^ (x | 0), 0x01000193) ^ (h >>> 13);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+const BURN_BUCKET_MS = MIN;
+const BURN_BUCKETS = 60;
+const TOKENS_MIN = 300;
+const TOKENS_MAX = 8000;
 
 /**
  * Fake agents that change state every 3 s. Deterministic for a given seed: the result depends only on
@@ -98,6 +112,54 @@ export function createSimulator(o: { count: number; seed: number; start: number 
     setState(a, next, now);
   };
 
+  // Usage: its own hash-based randomness, so adding it did not change the agents' sequence.
+  const sid = o.seed;
+  const sessionPct = 20 + Math.floor(hash01(sid, 1) * 76);                 // 20–95
+  const weekPct = 5 + Math.floor(hash01(sid, 2) * 56);                     // 5–60
+  const sessionLeftMs = (1 + hash01(sid, 3) * 3.5) * HOUR;                 // reset 1–4.5 h after start
+  const weekLeftMs = (1 + hash01(sid, 4) * 5) * 24 * HOUR;
+  const SESSION_PACE_PCT_PER_H = 4 + hash01(sid, 5) * 36;                 // 4–40 %/h
+  const WEEK_MS = 7 * 24 * HOUR;
+  // Agents pick a base rate once; it wobbles a little per step but stays in range.
+  const baseRate = (i: number) => TOKENS_MIN + Math.floor(hash01(sid, 10, i) * (TOKENS_MAX - TOKENS_MIN));
+  const rateAt = (i: number, stepNo: number) => {
+    const wobble = 1 + (hash01(sid, 11, i, stepNo) - 0.5) * 0.3;
+    return Math.min(TOKENS_MAX, Math.max(TOKENS_MIN, Math.round(baseRate(i) * wobble)));
+  };
+
+  const usageAt = (now: number, rates: number[]): Usage => {
+    const sessionResetsAt = o.start + sessionLeftMs;
+    const weekResetsAt = o.start + weekLeftMs;
+    const nowPerMin = rates.reduce((t, x) => t + x, 0);
+    const top = rates.map((tokensPerMin, i) => ({ agentId: agents[i].id, tokensPerMin }))
+      .filter((t) => t.tokensPerMin > 0).sort((a, b) => b.tokensPerMin - a.tokensPerMin).slice(0, 5);
+    const lastBucket = Math.floor(now / BURN_BUCKET_MS);
+    const buckets: UsageBucket[] = [];
+    for (let b = lastBucket - BURN_BUCKETS + 1; b <= lastBucket; b++) {
+      const byProject: Record<string, number> = {};
+      for (let p = 0; p < projectCount; p++) {
+        const v = Math.round(hash01(sid, 20, p, b) * 4000 * (0.4 + hash01(sid, 21, p)));
+        if (v > 0) byProject[PROJECTS[p]] = v;
+      }
+      buckets.push({ at: b * BURN_BUCKET_MS, byProject });
+    }
+    // The session fills at a seeded pace (percent per hour); it hits 100 % before the reset if that comes first.
+    const leftMs = Math.max(0, sessionResetsAt - now);
+    const hoursToFull = (100 - sessionPct) / SESSION_PACE_PCT_PER_H;
+    const beforeReset = hoursToFull * HOUR < leftMs;
+    const hitsAt = beforeReset ? now + hoursToFull * HOUR : undefined;
+    return {
+      limits: {
+        session: { pct: sessionPct, resetsAt: sessionResetsAt },
+        week: { pct: weekPct, resetsAt: weekResetsAt, evenPacePct: Math.min(100, Math.max(0, Math.round(100 * (1 - (weekResetsAt - now) / WEEK_MS)))) },
+        updatedAt: now, stale: false,
+        projection: { ratePerHour: nowPerMin * 60, hitsAt, beforeReset },
+      },
+      burn: { bucketMs: BURN_BUCKET_MS, buckets, nowPerMin },
+      top,
+    };
+  };
+
   return {
     snapshot(now) {
       const due = Math.floor(Math.max(0, now - o.start) / SIM_STEP_MS);
@@ -106,12 +168,15 @@ export function createSimulator(o: { count: number; seed: number; start: number 
         churn(o.start + step * SIM_STEP_MS);
       }
       // parked is derived from the 8 h rule so it stays right as time passes
+      const rates = agents.map((a, i) => (a.state === 'working' ? rateAt(i, step) : 0));
       return {
         at: now,
-        agents: agents.map((a) => structuredClone({
+        agents: agents.map((a, i) => structuredClone({
           ...a,
           parked: a.state === 'waiting' && a.waitingSince !== undefined && now - a.waitingSince >= PARKED_AFTER_MS,
+          tokensPerMin: rates[i] > 0 ? rates[i] : undefined,
         })),
+        usage: usageAt(now, rates),
       };
     },
   };

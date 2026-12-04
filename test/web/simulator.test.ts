@@ -75,4 +75,44 @@ describe('simulator', () => {
       }
     }
   });
+
+  it('usage: seed 7 is deterministic, in range, and projects a limit hit before the reset', () => {
+    const a = createSimulator({ count: 12, seed: 7, start: START });
+    const b = createSimulator({ count: 12, seed: 7, start: START });
+    for (let k = 0; k <= 10; k++) {
+      const now = START + k * 3000;
+      const sa = a.snapshot(now);
+      expect(sa).toEqual(b.snapshot(now));
+      const u = sa.usage!;
+      expect(u.limits!.session.pct).toBeGreaterThanOrEqual(20);
+      expect(u.limits!.session.pct).toBeLessThanOrEqual(95);
+      expect(u.limits!.week.pct).toBeGreaterThanOrEqual(5);
+      expect(u.limits!.week.pct).toBeLessThanOrEqual(60);
+      expect(u.limits!.stale).toBe(false);
+      expect(u.limits!.projection!.beforeReset).toBe(true);
+      expect(u.burn.buckets.length).toBeGreaterThan(0);
+      for (const ag of sa.agents) {
+        if (ag.state === 'working') {
+          expect(ag.tokensPerMin).toBeGreaterThanOrEqual(300);
+          expect(ag.tokensPerMin).toBeLessThanOrEqual(8000);
+        } else expect(ag.tokensPerMin).toBeUndefined();
+      }
+      const sum = sa.agents.reduce((t, ag) => t + (ag.tokensPerMin ?? 0), 0);
+      expect(u.burn.nowPerMin).toBe(sum);
+      expect(u.top.every((t) => t.tokensPerMin > 0)).toBe(true);
+    }
+  });
+
+  it('usage ranges hold across seeds and counts, and a different seed differs', () => {
+    for (const seed of [1, 2, 3, 7, 11]) for (const n of [0, 5, 30]) {
+      const u = createSimulator({ count: n, seed, start: START }).snapshot(START + 9000).usage!;
+      expect(u.limits!.session.pct).toBeGreaterThanOrEqual(20);
+      expect(u.limits!.session.pct).toBeLessThanOrEqual(95);
+      expect(u.limits!.week.pct).toBeGreaterThanOrEqual(5);
+      expect(u.limits!.week.pct).toBeLessThanOrEqual(60);
+    }
+    const x = createSimulator({ count: 5, seed: 1, start: START }).snapshot(START).usage;
+    const y = createSimulator({ count: 5, seed: 2, start: START }).snapshot(START).usage;
+    expect(x).not.toEqual(y);
+  });
 });
