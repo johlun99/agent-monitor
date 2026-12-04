@@ -181,7 +181,7 @@ Regler, i rätt ordning:
 - [ ] **Steg 1: Fallerande tester** med exakta värden.
   - pct 64, resetsAt now + 72 min, mätningar 40 % (−60 min), 52 % (−30 min), 64 % (now) ger `ratePerHour` 24,
     `hitsAt` now + 90 min och `beforeReset` false.
-  - Samma mätningar med resetsAt now + 120 min ger fortfarande false. Mätningar 34/49/64 ger rate 30, `hitsAt`
+  - Samma mätningar med resetsAt now + 120 min ger `beforeReset` true, eftersom 100 % nås 30 min före nollställningen. Mätningar 34/49/64 ger rate 30, `hitsAt`
     now + 72 min och `beforeReset` false (lika med reset räknas som false). Mätningar 28/46/64 ger rate 36, `hitsAt`
     now + 60 min och `beforeReset` true.
   - resetsAt now − 1 ger pct 0 och ingen prognos.
