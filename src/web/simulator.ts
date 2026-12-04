@@ -33,7 +33,7 @@ function hash01(...xs: number[]): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-const BURN_BUCKET_MS = MIN;
+const BURN_BUCKET_MS = 5 * MIN;
 const BURN_BUCKETS = 60;
 const TOKENS_MIN = 300;
 const TOKENS_MAX = 8000;
@@ -153,7 +153,7 @@ export function createSimulator(o: { count: number; seed: number; start: number 
         session: { pct: sessionPct, resetsAt: sessionResetsAt },
         week: { pct: weekPct, resetsAt: weekResetsAt, evenPacePct: Math.min(100, Math.max(0, Math.round(100 * (1 - (weekResetsAt - now) / WEEK_MS)))) },
         updatedAt: now, stale: false,
-        projection: { ratePerHour: nowPerMin * 60, hitsAt, beforeReset },
+        projection: { ratePerHour: SESSION_PACE_PCT_PER_H, hitsAt, beforeReset },
       },
       burn: { bucketMs: BURN_BUCKET_MS, buckets, nowPerMin },
       top,

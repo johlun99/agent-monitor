@@ -115,4 +115,30 @@ describe('simulator', () => {
     const y = createSimulator({ count: 5, seed: 2, start: START }).snapshot(START).usage;
     expect(x).not.toEqual(y);
   });
+
+  it('usage: rate is in %/h and consistent with pct and hitsAt; invariants hold', () => {
+    for (const seed of [1, 2, 3, 4, 7, 9, 24]) {
+      const now = START + 9000;
+      const u = createSimulator({ count: 8, seed, start: START }).snapshot(now).usage!;
+      const l = u.limits!;
+      const p = l.projection!;
+      expect(p.ratePerHour).toBeGreaterThan(0);
+      expect(p.ratePerHour).toBeLessThanOrEqual(100);
+      expect(p.beforeReset).toBe(p.hitsAt !== undefined && p.hitsAt < l.session.resetsAt);
+      if (p.hitsAt !== undefined) {
+        expect(p.hitsAt).toBeGreaterThan(now);
+        const implied = (100 - l.session.pct) / ((p.hitsAt - now) / 3.6e6);
+        expect(Math.abs(implied - p.ratePerHour) / p.ratePerHour).toBeLessThan(0.02);
+      }
+      expect(l.week.evenPacePct).toBeGreaterThanOrEqual(0);
+      expect(l.week.evenPacePct).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it('usage: burn has 60 ascending 5-minute buckets', () => {
+    const b = createSimulator({ count: 8, seed: 7, start: START }).snapshot(START).usage!.burn;
+    expect(b.bucketMs).toBe(300000);
+    expect(b.buckets).toHaveLength(60);
+    for (let i = 1; i < b.buckets.length; i++) expect(b.buckets[i].at - b.buckets[i - 1].at).toBe(300000);
+  });
 });
