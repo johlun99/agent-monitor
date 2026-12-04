@@ -204,4 +204,78 @@ describe('snapshot hub', () => {
     expect(hub.lastPollAt()).toBe(1000);
     hub.stop();
   });
+
+  describe('usage', () => {
+    const usageOf = (perAgent: Record<string, number>, nowPerMin = 0) => ({
+      current: () => ({
+        usage: { burn: { bucketMs: 300_000, buckets: [], nowPerMin }, top: [] },
+        perAgent: new Map(Object.entries(perAgent)),
+      }),
+    });
+
+    it('sets tokensPerMin only on agents present in perAgent', async () => {
+      const hub = createSnapshotHub({ source: fakeSource([agent('a'), agent('b')]), usage: usageOf({ a: 500 }) });
+      hub.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const [a, b] = hub.current().agents;
+      expect(a.tokensPerMin).toBe(500);
+      expect('tokensPerMin' in b).toBe(false);
+      hub.stop();
+    });
+
+    it('top holds only living agents, at most 4, sorted by rate', async () => {
+      const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+      const agents = ids.map((id) => ({ ...agent(id), hasProcess: id !== 'f' }));
+      const rates = { a: 100, b: 600, c: 300, d: 500, e: 200, f: 9000 };
+      const hub = createSnapshotHub({ source: fakeSource(agents), usage: usageOf(rates) });
+      hub.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hub.current().usage?.top.map((t) => t.agentId)).toEqual(['b', 'd', 'c', 'e']);
+      hub.stop();
+    });
+
+    it('leaves the snapshot without a usage key when no usage option is given', async () => {
+      const hub = createSnapshotHub({ source: fakeSource() });
+      hub.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect('usage' in hub.current()).toBe(false);
+      hub.stop();
+    });
+
+    it('broadcasts a changed usage with unchanged agents, at most every 5 s', async () => {
+      let cached = { n: 0 };
+      let cachedAt = -Infinity;
+      const usage = {
+        current: () => {
+          // Mimics the service: a new object at most every 5 s.
+          if (Date.now() - cachedAt >= 5000) { cachedAt = Date.now(); cached = { n: cached.n + 1 }; }
+          return { usage: { burn: { bucketMs: 300_000, buckets: [], nowPerMin: cached.n }, top: [] }, perAgent: new Map<string, number>() };
+        },
+      };
+      const hub = createSnapshotHub({ source: fakeSource(), usage });
+      const got = vi.fn();
+      hub.subscribe(got);
+      hub.start();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(got.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(got.mock.calls.length).toBeLessThanOrEqual(3);
+      hub.stop();
+    });
+
+    it('is not affected by a usage service whose tracker hangs', async () => {
+      const { createUsageService } = await import('../../src/server/usage/index.js');
+      const svc = createUsageService({
+        projectsDir: '/x', dataDir: '/y',
+        tracker: { step: () => new Promise<void>(() => {}), perSession: () => new Map(), buckets: () => [], nowPerMin: () => 0 },
+        limits: { read: async () => undefined },
+      });
+      const hub = createSnapshotHub({ source: fakeSource(), usage: svc });
+      hub.start();
+      svc.start();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(Date.now() - hub.lastPollAt()).toBeLessThanOrEqual(1000);
+      hub.stop();
+      svc.stop();
+    });
+  });
 });

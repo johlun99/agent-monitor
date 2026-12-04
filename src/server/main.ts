@@ -3,8 +3,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PORT } from '../shared/model.js';
-import { parseParkHours } from './config.js';
+import { dataDir, parseParkHours } from './config.js';
 import { createClaudeCodeSource } from './sources/claude/index.js';
+import { createUsageService } from './usage/index.js';
 import { createSnapshotHub } from './hub.js';
 import { readBuildId } from './build.js';
 import { createHttpServer } from './http.js';
@@ -30,7 +31,15 @@ const home = process.env.CLAUDE_HOME ?? join(homedir(), '.claude');
 const source = createClaudeCodeSource({
   home, permissionHeuristic: process.env.PERMISSION_HEURISTIC === '1', parkedAfterMs: park.ms,
 });
-const hub = createSnapshotHub({ source });
+let usageDir: string;
+try {
+  usageDir = dataDir(process.env, homedir());
+} catch (e) {
+  logError((e as Error).message.replace(/^ai-monitor: /, ''));
+  process.exit(1);
+}
+const usage = createUsageService({ projectsDir: join(home, 'projects'), dataDir: usageDir });
+const hub = createSnapshotHub({ source, usage });
 const staticDir = fileURLToPath(new URL('../web', import.meta.url));
 const server = createHttpServer({ hub, staticDir, build: readBuildId(fileURLToPath(import.meta.url)) });
 
@@ -54,6 +63,7 @@ const watchdog = createWatchdog({
   }),
 });
 hub.start();
+usage.start();
 watchdog.start();
 server.listen(port, HOST, () => log(`http://${HOST}:${port}`));
 
@@ -61,6 +71,7 @@ function shutdown(): void {
   // Never hang: if the close below does not finish (a stuck connection, a stuck filesystem), exit anyway.
   setTimeout(() => process.exit(0), 3000).unref();
   watchdog.stop();
+  usage.stop();
   hub.stop();
   server.closeAllConnections();
   server.close(() => process.exit(0));

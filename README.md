@@ -78,6 +78,11 @@ Data goes to `~/Library/Application Support/ai-monitor/usage/` (`AI_MONITOR_DATA
 Nothing is sent anywhere. `AI_MONITOR_STATUSLINE_DEBUG_KEYS=1` also writes `stdin-keys.json`, the key paths of the
 input without values, to confirm the field names.
 
+The server reads that directory (`latest.json`, `samples.jsonl`) for the limits and counts tokens per minute from the
+transcripts under `<CLAUDE_HOME>/projects`. Tokens are `input_tokens + output_tokens + cache_creation_input_tokens`;
+cache reads are not counted, and each `message.id` counts once per session. Subagent tokens go to the parent session.
+The usage fields of the snapshot (`usage`, `tokensPerMin`) are recomputed and broadcast at most every 5 seconds.
+
 ## Recovery: stall watchdog, health-checked launcher
 
 After a macOS sleep every filesystem call of the server once stopped completing while the network still worked: the
@@ -115,5 +120,6 @@ the server notices and restarts itself:
 
 - `PORT`: server port (default 4317).
 - `CLAUDE_HOME`: the Claude directory to read (default `~/.claude`).
+- `AI_MONITOR_DATA_DIR`: where the usage data lives (default `~/Library/Application Support/ai-monitor/usage/`; never under `~/.claude`).
 - `AI_MONITOR_PARK_HOURS`: hours of waiting before an agent counts as parked (default 8, decimals allowed).
 - `PERMISSION_HEURISTIC=1`: also treat a tool call left unanswered for 6 s as waiting for permission.

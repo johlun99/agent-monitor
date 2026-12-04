@@ -1,3 +1,4 @@
+import { join, resolve, sep } from 'node:path';
 import { PARKED_AFTER_MS } from '../shared/model.js';
 
 const HOUR_MS = 3_600_000;
@@ -16,4 +17,15 @@ export function parseParkHours(raw: string | undefined): ParkHours {
     return { ok: false, message: `ai-monitor: ogiltigt AI_MONITOR_PARK_HOURS-värde "${raw}" (förväntade ett positivt antal timmar, t.ex. 8 eller 0.5)` };
   }
   return { ok: true, ms: hours * HOUR_MS };
+}
+
+/**
+ * Where the statusline script saves rate limits: `AI_MONITOR_DATA_DIR`, else under Application Support.
+ * Same rule as scripts/statusline.mjs; refuses a path under `<home>/.claude` (the monitor never writes there).
+ */
+export function dataDir(env: Record<string, string | undefined>, home: string): string {
+  const dir = resolve(env.AI_MONITOR_DATA_DIR || join(home, 'Library', 'Application Support', 'ai-monitor', 'usage'));
+  const claude = join(resolve(home), '.claude');
+  if (dir === claude || dir.startsWith(claude + sep)) throw new Error(`ai-monitor: datakatalogen får inte ligga under ${claude}`);
+  return dir;
 }

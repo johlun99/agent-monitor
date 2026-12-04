@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { basename } from 'node:path';
-import type { Snapshot } from '../shared/model.js';
+import type { Snapshot, Usage } from '../shared/model.js';
 import type { Source } from './sources/source.js';
 
 export interface SnapshotHubOptions {
@@ -8,7 +8,11 @@ export interface SnapshotHubOptions {
   pollMs?: number;
   debounceMs?: number;
   now?: () => number;
+  /** Supplies tokens per minute and the usage block. Read synchronously; never awaited by the poll. */
+  usage?: { current(): { usage: Usage; perAgent: Map<string, number> } | undefined };
 }
+
+const TOP_COUNT = 4;
 
 export function createSnapshotHub(o: SnapshotHubOptions) {
   const pollMs = o.pollMs ?? 1000;
@@ -33,19 +37,35 @@ export function createSnapshotHub(o: SnapshotHubOptions) {
     polling = true;
     let next: Snapshot | undefined;
     try {
-      const agents = await o.source.snapshot();
+      const raw = await o.source.snapshot();
       if (running) {
-        const key = JSON.stringify(agents);
+        let agents = raw;
+        let usage: Usage | undefined;
+        const st = o.usage?.current();
+        if (st) {
+          agents = raw.map((a) => {
+            const t = st.perAgent.get(a.id);
+            return t === undefined ? a : { ...a, tokensPerMin: t };
+          });
+          const top = agents
+            .filter((a) => a.hasProcess && a.tokensPerMin !== undefined)
+            .sort((a, b) => b.tokensPerMin! - a.tokensPerMin!)
+            .slice(0, TOP_COUNT)
+            .map((a) => ({ agentId: a.id, tokensPerMin: a.tokensPerMin! }));
+          usage = { ...st.usage, top };
+        }
+        // The key covers usage too, otherwise limit and burn updates would never be broadcast.
+        const key = JSON.stringify({ agents, usage });
         if (key !== lastKey) {
           lastKey = key;
-          next = { at: now(), agents };
+          next = usage ? { at: now(), agents, usage } : { at: now(), agents };
         }
       }
     } catch {
       // Behåll senaste snapshot. Misslyckas redan första försöket blir den tomma snapshoten ett riktigt
       // resultat, så att sidan lämnar "laddar" och visar sitt vanliga tomma läge i stället för att hänga.
       if (running && !isReady) {
-        lastKey = JSON.stringify([]);
+        lastKey = JSON.stringify({ agents: [] });
         next = { at: now(), agents: [] };
       }
     } finally {
