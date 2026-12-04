@@ -16,7 +16,8 @@ import {
 import { drawBodies, drawLabels, drawLinks, newNode, updatePackets, type Node, type NodeFrame } from './nodes.js';
 import { placeNodeLabels } from './placement.js';
 import { createRain, type Rain } from './rain.js';
-import { lookOf, type NodeLook } from './style.js';
+import { clamp01, lookOf, type NodeLook } from './style.js';
+import { createUsagePanel, type UsagePanel } from './usagePanel.js';
 import { TERMINAL_CURSOR } from './cursor.js';
 import { BLOCK_TRAIL, drawBlockTrail } from './afterglow.js';
 
@@ -27,10 +28,17 @@ const LABEL_REFRESH_S = 0.5;
 /** Draw order, back to front. */
 const ORDER: Record<NodeLook, number> = { parked: 0, idle: 1, working: 2, waiting: 3 };
 const RAIN_ALPHA = 0.5;
+/** Seconds the usage panel takes to open or close (`U`). */
+const USAGE_TOGGLE_S = 0.4;
+const smoothstep = (x: number) => x * x * (3 - 2 * x);
 
 export interface TerminalTheme extends Theme, TrailHook {
   /** Ids the theme currently keeps per-agent state for (for tests). */
   trackedIds(): string[];
+  /** The eased usage panel share, 0 (hidden) .. 1 (shown) (for tests). */
+  usageShare(): number;
+  /** The current areas (for tests). */
+  areas(): TerminalAreas;
 }
 
 const setRect = (r: Rect, x: number, y: number, w: number, h: number) => { r.x = x; r.y = y; r.w = w; r.h = h; return r; };
@@ -40,6 +48,8 @@ const setRect = (r: Rect, x: number, y: number, w: number, h: number) => { r.x =
  * Agents are nodes on one or two rings around a `localhost` hub; working ones have flowing links with packets,
  * waiting ones blink `AWAITING INPUT` in amber, idle ones are dim. Sub-agents are small branches. A live log of
  * tool calls runs beside the network (right in landscape, below in portrait) with the PARKED list at its foot.
+ * Under the log, the usage panel (toggled with `U`, easing open and closed) shows the session and week limits, a
+ * tokens-per-minute chart and who burns the most right now.
  */
 export function createTerminalTheme(): TerminalTheme {
   let view: Viewport = { w: 1, h: 1, dpr: 1, orientation: 'landscape', s: 1 / 360 };
@@ -49,6 +59,10 @@ export function createTerminalTheme(): TerminalTheme {
   let crt: Crt | undefined;
   let log: ActivityLog = createActivityLog();
   let panel: LogPanel = createLogPanel();
+  let usagePanel: UsagePanel = createUsagePanel();
+  /** Linear progress of the `U` toggle (0..1) and its eased value; undefined until the first scene (no animation on load). */
+  let usageT: number | undefined;
+  let usageShare = 0;
   const nodes = new Map<string, Node>();
   let slots = new Map<string, Point>();
   let slotKey = '';
@@ -120,6 +134,10 @@ export function createTerminalTheme(): TerminalTheme {
       crt = createCrt(env);
       log = createActivityLog();
       panel = createLogPanel();
+      usagePanel = createUsagePanel();
+      usageT = undefined;
+      usageShare = 0;
+      areas = terminalAreas(view);
       nodes.clear();
       slotKey = '';
       labelKey = '';
@@ -129,7 +147,7 @@ export function createTerminalTheme(): TerminalTheme {
     },
     resize(v) {
       view = v;
-      areas = terminalAreas(v);
+      areas = terminalAreas(v, usageShare);
       ring = ringGeometry(v, slots.size);
       dash.link = [2.2 * v.s, 3.2 * v.s];
       dash.hub = [3 * v.s, 4 * v.s];
@@ -173,6 +191,17 @@ export function createTerminalTheme(): TerminalTheme {
       updatePackets(nodes, scene.agents, dt);
       for (const [id, nd] of nodes) if (nd.seen !== frame) nodes.delete(id);
       panel.update(scene, dt);
+      usagePanel.update(scene);
+      // the U toggle: the panel opens or closes over USAGE_TOGGLE_S; the first scene shows the saved state at once
+      const target = scene.usagePanel ? 1 : 0;
+      const prevT = usageT;
+      if (usageT === undefined) usageT = target;
+      else if (target > usageT) usageT = Math.min(1, usageT + dt / USAGE_TOGGLE_S);
+      else if (target < usageT) usageT = Math.max(0, usageT - dt / USAGE_TOGGLE_S);
+      if (usageT !== prevT) {
+        usageShare = smoothstep(clamp01(usageT));
+        areas = terminalAreas(view, usageShare);
+      }
       // the ring guides follow the ring when it grows or shrinks
       if (guide.rx === 0) { guide.rx = ring.rx; guide.ry = ring.ry; }
       guide.rx += (ring.rx - guide.rx) * k;
@@ -214,6 +243,7 @@ export function createTerminalTheme(): TerminalTheme {
       drawLabels(g, draw, nodes, f);
 
       panel.draw(g, areas.log, log.lines(), view, t);
+      if (areas.usage) usagePanel.draw(g, areas.usage, scene.usage, view, scene.now, usageShare * usageShare);
       drawBlockTrail(g, trail, scene.now, view.s);   // under the scanlines, like everything on the screen
       crt.drawOverlay(g);
       crt.drawGlitch(g, t, areas.net, () => avoidRects(scene));
@@ -234,6 +264,8 @@ export function createTerminalTheme(): TerminalTheme {
       crt = undefined;
     },
     trackedIds: () => [...nodes.keys()],
+    usageShare: () => usageShare,
+    areas: () => areas,
     trailStats: () => ({ live: trail.live(), drawn: trail.drawn, cap: trail.cap }),
   };
 }

@@ -12,31 +12,46 @@ const NO_DASH: number[] = [];
 /** Network share of the width (landscape) or height (portrait). */
 export const NET_SHARE = { landscape: 0.6, portrait: 0.58 };
 
-export interface TerminalAreas { hudH: number; pad: number; net: Rect; log: Rect }
+export interface TerminalAreas {
+  hudH: number; pad: number; net: Rect; log: Rect;
+  /** The usage panel, under the log in its column; absent when the panel is hidden (usageShare 0). */
+  usage?: Rect;
+}
+
+/** The usage panel's share of the log column when fully shown. */
+export const USAGE_SHARE = 0.6;
 
 /** HUD font size. */
 export const hudFontSize = (v: Viewport) => clamp(5 * v.s, 13, 22);
 
 /**
- * The HUD band on top, then the network (left 60 % in landscape, top 58 % in portrait) and the log panel
- * (right 40 % / bottom 42 %), with a margin around the log.
+ * The HUD band on top, then the network (left 60 % in landscape, top 58 % in portrait) and the log column
+ * (right 40 % / bottom 42 %), with a margin around it. `usageShare` (0..1, eased by the theme) splits the column:
+ * the log keeps the top `1 - 0.6 * usageShare` and the usage panel takes the rest below it. At 0 the log has the
+ * whole column and there is no usage rect, exactly as before the panel existed.
  */
-export function terminalAreas(v: Viewport): TerminalAreas {
+export function terminalAreas(v: Viewport, usageShare = 0): TerminalAreas {
   const hudH = hudFontSize(v) * 2.6;
   const pad = 8 * v.s;
+  let net: Rect;
+  let col: Rect;
   if (v.orientation === 'portrait') {
     const split = v.h * NET_SHARE.portrait;
-    return {
-      hudH, pad,
-      net: { x: 0, y: hudH, w: v.w, h: split - hudH },
-      log: { x: pad, y: split + pad * 0.5, w: v.w - 2 * pad, h: v.h - split - pad * 1.5 },
-    };
+    net = { x: 0, y: hudH, w: v.w, h: split - hudH };
+    col = { x: pad, y: split + pad * 0.5, w: v.w - 2 * pad, h: v.h - split - pad * 1.5 };
+  } else {
+    const split = v.w * NET_SHARE.landscape;
+    net = { x: 0, y: hudH, w: split, h: v.h - hudH };
+    col = { x: split + pad * 0.5, y: hudH, w: v.w - split - pad * 1.5, h: v.h - hudH - pad };
   }
-  const split = v.w * NET_SHARE.landscape;
+  const share = clamp(usageShare, 0, 1);
+  if (!(share > 0)) return { hudH, pad, net, log: col };
+  const gap = pad * 0.6 * share;
+  const split = col.y + col.h * (1 - USAGE_SHARE * share);
   return {
-    hudH, pad,
-    net: { x: 0, y: hudH, w: split, h: v.h - hudH },
-    log: { x: split + pad * 0.5, y: hudH, w: v.w - split - pad * 1.5, h: v.h - hudH - pad },
+    hudH, pad, net,
+    log: { x: col.x, y: col.y, w: col.w, h: split - gap / 2 - col.y },
+    usage: { x: col.x, y: split + gap / 2, w: col.w, h: col.y + col.h - split - gap / 2 },
   };
 }
 

@@ -113,7 +113,21 @@ the server notices and restarts itself:
 
 ## In the window
 
-- Keys: `1`–`4` pick a theme (Djuphavet, Terminalen, Konstellationen, Revet), `T` cycles, `S` toggles the simulator.
+- Keys: `1`–`4` pick a theme (Djuphavet, Terminalen, Konstellationen, Revet), `T` cycles, `S` toggles the simulator,
+  `U` shows or hides the usage panel (saved in `localStorage` as `ai-monitor.usagePanel`; shown by default).
+- The usage panel (Terminalen only, under the log: right column on the landscape screens, full width at the bottom in
+  portrait) shows `$ claude usage --watch` with:
+  - `SESSION` and `WEEK` meters (green, white-hot from 70 %, red above 90 %), their reset times, and the session
+    projection: red with a red dashed ghost bar when the session hits 100 % before its reset
+    (`▲ +31 %/h → 100 % kl 13:25, 35 min före reset`), dim otherwise (`+12 %/h · räcker till reset`); the week meter
+    has a marker for even pace (`jämn takt`) and says whether you are under or over it. Data older than 1 h dims the
+    meters and hides the projection. Without data from the statusline it says `Ingen usage-data än` and how to add it;
+  - `TOKENS/MIN · senaste 5 h`: stacked bars per 5 minutes for the four biggest projects in their colours, the rest in
+    dim green;
+  - `just nu`: up to four agents burning tokens right now, in their node colours.
+
+  `U` eases the panel open or closed in about 0.4 s; hidden, the log has the whole column. The token packets on the
+  network are always shown.
 - URL params: `?theme=<deepsea|terminal|constellation|reef>`, `?sim=<n>` (simulated agents), `?seed=<n>`, `?fps=<n>` (default 30).
 
 ## Environment
