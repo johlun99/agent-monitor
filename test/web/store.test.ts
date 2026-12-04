@@ -236,3 +236,24 @@ describe('store liveness (alive events and silence)', () => {
   });
 });
 });
+
+describe('store in a browser', () => {
+  it('calls the global setInterval/clearInterval with the global object as `this` (Chrome throws "Illegal invocation" otherwise)', () => {
+    // Browsers require `this` to be the window for setInterval/clearInterval; Node does not care, so emulate the check.
+    const realSet = globalThis.setInterval;
+    const realClear = globalThis.clearInterval;
+    const strict = <T extends (...a: never[]) => unknown>(fn: T) => function (this: unknown, ...args: Parameters<T>) {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      return fn(...args);
+    };
+    vi.stubGlobal('setInterval', strict(realSet));
+    vi.stubGlobal('clearInterval', strict(realClear));
+    class FakeES { addEventListener() {} close() {} }
+    try {
+      const s = createStore({ baseUrl: '', EventSourceImpl: FakeES as unknown as typeof EventSource, fetchImpl: () => new Promise(() => {}) });
+      s.close();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

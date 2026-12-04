@@ -82,7 +82,10 @@ export function createStore(o: StoreOptions): Store {
   }
 
   // A stalled server sends no events that could be evaluated, so look at the clock too.
-  const timers = { set: o.setInterval ?? setInterval, clear: o.clearInterval ?? clearInterval };
+  // Called as plain functions: a browser's setInterval/clearInterval throw "Illegal invocation" when `this` is not the window.
+  const setTimer = o.setInterval ?? setInterval;
+  const clearTimer = o.clearInterval ?? clearInterval;
+  const timers = { set: (fn: () => void, ms: number) => setTimer(fn, ms), clear: (id: ReturnType<typeof setInterval>) => clearTimer(id) };
   const checkTimer = es ? timers.set(() => { if (!closed && isStale()) onOffline(); }, CHECK_MS) : undefined;
 
   return {
