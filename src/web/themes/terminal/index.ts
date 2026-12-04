@@ -63,6 +63,8 @@ export function createTerminalTheme(): TerminalTheme {
   /** Linear progress of the `U` toggle (0..1) and its eased value; undefined until the first scene (no animation on load). */
   let usageT: number | undefined;
   let usageShare = 0;
+  /** The usage panel's rect when fully open: its content is laid out against this and clipped to the current rect. */
+  let usageFull: Rect | undefined = terminalAreas(view, 1).usage;
   const nodes = new Map<string, Node>();
   let slots = new Map<string, Point>();
   let slotKey = '';
@@ -148,6 +150,7 @@ export function createTerminalTheme(): TerminalTheme {
     resize(v) {
       view = v;
       areas = terminalAreas(v, usageShare);
+      usageFull = terminalAreas(v, 1).usage;
       ring = ringGeometry(v, slots.size);
       dash.link = [2.2 * v.s, 3.2 * v.s];
       dash.hub = [3 * v.s, 4 * v.s];
@@ -243,7 +246,7 @@ export function createTerminalTheme(): TerminalTheme {
       drawLabels(g, draw, nodes, f);
 
       panel.draw(g, areas.log, log.lines(), view, t);
-      if (areas.usage) usagePanel.draw(g, areas.usage, scene.usage, view, scene.now, usageShare * usageShare);
+      if (areas.usage) usagePanel.draw(g, areas.usage, scene.usage, view, scene.now, usageShare * usageShare, usageFull);
       drawBlockTrail(g, trail, scene.now, view.s);   // under the scanlines, like everything on the screen
       crt.drawOverlay(g);
       crt.drawGlitch(g, t, areas.net, () => avoidRects(scene));

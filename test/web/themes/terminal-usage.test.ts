@@ -333,3 +333,80 @@ describe('terminal U toggle', () => {
     });
   }
 });
+
+describe('terminal usage panel during the U transition', () => {
+  /** Records fillText (text, x, y) and the rect set as the clip (the rect path right before clip()). */
+  function layoutSpy() {
+    const base = createRecordingContext();
+    const texts: string[] = [];
+    const clips: number[][] = [];
+    let lastRect: number[] = [];
+    const g = new Proxy(base, {
+      get(t, k) {
+        if (k === 'fillText') return (s: string, x: number, y: number) => { texts.push(`${s}@${x.toFixed(2)},${y.toFixed(2)}`); base.fillText(s, x, y); };
+        if (k === 'rect') return (...a: number[]) => { lastRect = a; (base.rect as (...b: number[]) => void)(...a); };
+        if (k === 'clip') return () => { clips.push(lastRect); base.clip(); };
+        return Reflect.get(t, k);
+      },
+      set(t, k, v) { return Reflect.set(t, k, v); },
+    });
+    return { g, texts, clips };
+  }
+
+  for (const [name, vp] of Object.entries(VIEWPORTS)) {
+    it(`content is laid out against the open panel and only clipped while it opens (${name})`, () => {
+      const v = makeViewport(vp.w, vp.h, vp.dpr);
+      const scene = simScene(9, 7);
+      const usage = usageFor(scene);
+      const full = terminalAreas(v, 1).usage!;
+      const p = createUsagePanel();
+      p.update(scene);
+      const open = layoutSpy();
+      p.draw(open.g, full, usage, v, scene.now, 1, full);
+      for (const share of [0.25, 0.5, 0.75]) {
+        const area = terminalAreas(v, share).usage!;
+        const s = layoutSpy();
+        p.draw(s.g, area, usage, v, scene.now, share * share, full);
+        // same mode and the same positions for every text as when fully open
+        expect(s.texts).toEqual(open.texts);
+        // clipped to the current rect
+        expect(s.clips).toEqual([[area.x, area.y, area.w, area.h]]);
+      }
+    });
+
+    it(`the theme reveals the open layout while U opens the panel (${name})`, () => {
+      const v = makeViewport(vp.w, vp.h, vp.dpr);
+      const theme = createTerminalTheme();
+      theme.init(createTestEnv());
+      theme.resize(v);
+      const scene = simScene(5, 7);
+      const panelTexts = (texts: string[]) => texts.filter((t) => /^(\$ claude usage|SESSION@|WEEK@|TOKENS\/MIN|just nu:)/.test(t));
+      const frame = (panel: boolean, n: number) => {
+        scene.usagePanel = panel;
+        let spy = layoutSpy();
+        for (let i = 0; i < n; i++) {
+          spy = layoutSpy();
+          theme.update(scene, 1 / 30);
+          theme.render(spy.g, scene, i / 30);
+        }
+        return spy;
+      };
+      const open = panelTexts(frame(true, 3).texts);
+      expect(open.length).toBeGreaterThanOrEqual(5);
+      frame(false, 30);
+      expect(theme.usageShare()).toBe(0);
+      const seen: number[] = [];
+      for (let i = 0; i < 11; i++) {
+        const spy = frame(true, 1);
+        const share = theme.usageShare();
+        if (share > 0.05 && share < 0.95) {
+          seen.push(share);
+          expect(panelTexts(spy.texts)).toEqual(open);
+          const u = theme.areas().usage!;
+          expect(spy.clips).toContainEqual([u.x, u.y, u.w, u.h]);
+        }
+      }
+      expect(seen.length).toBeGreaterThan(3);
+    });
+  }
+});

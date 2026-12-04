@@ -112,7 +112,14 @@ interface JustNow { name: string; rate: string; text: string; len: number; color
 export interface UsagePanel {
   /** Picks up agent names and colours for the "just nu" row. */
   update(scene: Scene): void;
-  draw(g: CanvasRenderingContext2D, area: Rect, usage: Usage | undefined, v: Viewport, now: number, alpha: number): void;
+  /**
+   * Draws into `area` (frame and clip). `layout`, the panel's rect when fully open, is what the content is laid
+   * out against (default: `area`), so an opening or closing panel reveals the final layout instead of squashing it.
+   */
+  draw(
+    g: CanvasRenderingContext2D, area: Rect, usage: Usage | undefined, v: Viewport, now: number, alpha: number,
+    layout?: Rect,
+  ): void;
 }
 
 /**
@@ -329,9 +336,12 @@ export function createUsagePanel(): UsagePanel {
       for (const [id, e] of agents) if (e.seen !== frame) agents.delete(id);
     },
 
-    draw(g, A, usage, v, now, alpha) {
+    draw(g, A, usage, v, now, alpha, layout) {
       if (!(alpha > 0.005) || !(A.w > 2) || !(A.h > 2)) return;
-      const fs = clamp(A.w / 48, 11, 5 * v.s);
+      // content is laid out against the final rect (F) and only clipped to the current one (A), so while the panel
+      // opens or closes it is revealed in place instead of being re-laid out (and flipping layout mode) every frame
+      const F = layout ?? A;
+      const fs = clamp(F.w / 48, 11, 5 * v.s);
       const lh = fs * 1.5;
       const px = fs * 0.8;
       const cw = measureChar(g, fs);
@@ -349,36 +359,36 @@ export function createUsagePanel(): UsagePanel {
 
       const L = usage?.limits;
       const T = L ? textsFor(L, now) : undefined;
-      const cols = Math.max(10, Math.floor((A.w - 2 * px) / cw));
+      const cols = Math.max(10, Math.floor((F.w - 2 * px) / cw));
 
       // header
       g.textAlign = 'left';
       g.textBaseline = 'alphabetic';
       g.font = `600 ${fs}px ${MONO}`;
       g.fillStyle = phosphor(0.9);
-      g.fillText(HEADER, A.x + px, A.y + fs * 1.55);
+      g.fillText(HEADER, F.x + px, F.y + fs * 1.55);
       if (T && cols >= HEADER.length + T.updated.length + 2) {
         g.textAlign = 'right';
         g.font = `${fs}px ${MONO}`;
         g.fillStyle = phosphorDim(0.6);
-        g.fillText(T.updated, A.x + A.w - px, A.y + fs * 1.55);
+        g.fillText(T.updated, F.x + F.w - px, F.y + fs * 1.55);
         g.textAlign = 'left';
       }
       g.fillStyle = phosphor(0.22);
-      g.fillRect(A.x + px, A.y + fs * 2.25, A.w - 2 * px, 1);
+      g.fillRect(F.x + px, F.y + fs * 2.25, F.w - 2 * px, 1);
 
       // columns: stacked, or meters and "just nu" left / chart right when the area is wide (the portrait Dell)
-      const top = A.y + fs * 2.9;
-      const bottom = A.y + A.h - fs * 0.5;
+      const top = F.y + fs * 2.9;
+      const bottom = F.y + F.h - fs * 0.5;
       const meterH = lh * 5.9;
       const titleH = lh * 1.25;
       const axisH = fs * 1.4;
-      const wide = A.w > A.h * 1.6;
-      const innerW = A.w - 2 * px;
+      const wide = F.w > F.h * 1.6;
+      const innerW = F.w - 2 * px;
       const leftW = wide ? clamp(62 * cw, innerW * 0.42, innerW * 0.58) : innerW;
-      const mx = A.x + px;
+      const mx = F.x + px;
       const cx = wide ? mx + leftW + px * 2 : mx;
-      const cWidth = wide ? A.x + A.w - px - cx : innerW;
+      const cWidth = wide ? F.x + F.w - px - cx : innerW;
       let my: number;        // top of the meter block
       let chartTop: number;  // top of the chart title row
       let gh: number;        // chart height
