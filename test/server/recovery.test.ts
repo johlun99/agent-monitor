@@ -15,11 +15,11 @@ describe('countResources', () => {
 });
 
 describe('stall handler', () => {
-  const make = (env: Record<string, string | undefined>, spawn: ReturnType<typeof vi.fn>) => {
+  const make = (env: Record<string, string | undefined>, spawn: ReturnType<typeof vi.fn>, ready = true) => {
     const lines: string[] = [];
     const exit = vi.fn();
     const onStall = createStallHandler({
-      env, uid: 501, log: (t) => lines.push(t), resources: () => ['FSReqPromise', 'FSReqPromise', 'TCPServerWrap'],
+      env, uid: 501, ready: () => ready, log: (t) => lines.push(t), resources: () => ['FSReqPromise', 'FSReqPromise', 'TCPServerWrap'],
       spawn: spawn as never, exit: exit as never,
     });
     return { onStall, lines, exit };
@@ -34,6 +34,19 @@ describe('stall handler', () => {
     expect(lines[0]).toContain('FSReqPromise×2 TCPServerWrap×1');
     expect(spawn).toHaveBeenCalledWith('launchctl', ['kickstart', '-k', 'gui/501/local.ai-monitor.test-x'], expect.objectContaining({ timeout: 10_000 }));
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('a process that never completed a poll does not ask launchd for a restart (a persistent error would restart for ever): one Swedish line, exit 1', () => {
+    const spawn = vi.fn();
+    const { onStall, lines, exit } = make({ AI_MONITOR_LAUNCHD_LABEL: 'local.ai-monitor.test-x' }, spawn, false);
+    onStall();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('ingen pollning har blivit klar sedan start');
+    expect(lines[0]).toContain('startar inte om');
+    expect(lines[0]).toContain('FSReqPromise×2 TCPServerWrap×1');
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
   });
 
   it('exits 1 and says why when the label is not set (no launchctl call)', () => {

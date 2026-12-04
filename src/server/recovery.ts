@@ -15,6 +15,8 @@ export function countResources(names: readonly string[]): string {
 export interface StallHandlerOptions {
   env: Record<string, string | undefined>;
   uid: number;
+  /** This process has completed at least one poll (hub.ready). */
+  ready: () => boolean;
   log: (text: string) => void;
   /** process.getActiveResourcesInfo */
   resources: () => string[];
@@ -25,10 +27,17 @@ export interface StallHandlerOptions {
 
 /**
  * What the server does when polls have stalled: ask launchd to restart it (`launchctl kickstart -k`: SIGTERM, then a start).
+ * Only when this process has completed a poll at least once; otherwise it just exits 1.
  * Without a label, or when that fails, it exits 1 itself (the next app start brings it back).
  */
 export function createStallHandler(o: StallHandlerOptions): () => void {
   return () => {
+    // A process that never completed a poll will not do better after a restart (for example CLAUDE_HOME on an
+    // unreachable mount): restarting it would loop for ever, so it stays down until the next app start, which alerts.
+    if (!o.ready()) {
+      o.log(`watchdog: ingen pollning har blivit klar sedan start – startar inte om (troligen ett bestående fel). Aktiva resurser: ${countResources(o.resources())}. Se loggen och kontrollera CLAUDE_HOME.`);
+      return void o.exit(1);
+    }
     o.log(`watchdog: ingen pollning har blivit klar på över ${STALL_MS / 1000} s (filsystemet verkar hänga). Aktiva resurser: ${countResources(o.resources())}`);
     const label = o.env.AI_MONITOR_LAUNCHD_LABEL;
     if (!label) {

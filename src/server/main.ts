@@ -6,6 +6,7 @@ import { DEFAULT_PORT } from '../shared/model.js';
 import { parseParkHours } from './config.js';
 import { createClaudeCodeSource } from './sources/claude/index.js';
 import { createSnapshotHub } from './hub.js';
+import { readBuildId } from './build.js';
 import { createHttpServer } from './http.js';
 import { createStallHandler, logLine } from './recovery.js';
 import { createWatchdog } from './watchdog.js';
@@ -31,7 +32,7 @@ const source = createClaudeCodeSource({
 });
 const hub = createSnapshotHub({ source });
 const staticDir = fileURLToPath(new URL('../web', import.meta.url));
-const server = createHttpServer({ hub, staticDir });
+const server = createHttpServer({ hub, staticDir, build: readBuildId(fileURLToPath(import.meta.url)) });
 
 server.on('error', (err: NodeJS.ErrnoException) => {
   logError(`kunde inte lyssna på ${HOST}:${port}: ${err.code ?? err.message}`);
@@ -45,6 +46,7 @@ const watchdog = createWatchdog({
   onStall: createStallHandler({
     env: process.env,
     uid: process.getuid!(),
+    ready: () => hub.ready(),
     log,
     resources: () => process.getActiveResourcesInfo(),
     spawn: spawnSync,

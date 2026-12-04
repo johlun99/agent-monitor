@@ -39,7 +39,7 @@ beforeEach(async () => {
   mkdirSync(join(dir, 'web2'));
   writeFileSync(join(dir, 'web2', 'x.txt'), 'secret');
   hub = fakeHub();
-  server = createHttpServer({ hub, staticDir: join(dir, 'web') });
+  server = createHttpServer({ hub, staticDir: join(dir, 'web'), build: '1796377080' });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   port = (server.address() as AddressInfo).port;
   base = `http://127.0.0.1:${port}`;
@@ -68,6 +68,27 @@ describe('http server', () => {
     const res = await fetch(`${base}/api/snapshot`);
     expect(res.headers.get('content-type')).toContain('application/json');
     expect(await res.json()).toEqual({ at: 1, agents: [] });
+  });
+
+  it('serves /api/health: the build id of the running code and the time of the latest finished poll', async () => {
+    const res = await fetch(`${base}/api/health`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ build: '1796377080', polledAt: 5000 });
+    hub.setPolledAt(9000);
+    expect(await (await fetch(`${base}/api/health`)).json()).toEqual({ build: '1796377080', polledAt: 9000 });
+    // answers while the hub is not ready too: it is the launcher's question "which code runs here"
+    hub.setReady(false);
+    expect((await fetch(`${base}/api/health`)).status).toBe(200);
+  });
+
+  it('/api/health allows HEAD (headers only) and refuses POST', async () => {
+    const head = await fetch(`${base}/api/health`, { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(await head.text()).toBe('');
+    expect((await fetch(`${base}/api/health`, { method: 'POST' })).status).toBe(405);
   });
 
   it('answers /api/snapshot with 503 until the hub is ready', async () => {
@@ -206,7 +227,7 @@ describe('http server', () => {
   });
 
   it('rejects foreign Host headers with 403 on every route', async () => {
-    for (const path of ['/', '/api/snapshot', '/events']) {
+    for (const path of ['/', '/api/snapshot', '/api/health', '/events']) {
       expect(await rawGet(path, 'GET', { Host: `evil.example:${port}` }), path).toBe(403);
       expect(await rawGet(path, 'GET', { Host: 'evil.example' }), path).toBe(403);
     }

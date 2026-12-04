@@ -25,7 +25,11 @@ export const ALIVE_MS = 5000;
 
 const NOT_BUILT = 'Webbappen är inte byggd – kör npm run build';
 
-export function createHttpServer(o: { hub: SnapshotHub; staticDir: string }): Server {
+/**
+ * `build` identifies the code this process runs (see readBuildId); /api/health reports it, so that the app's launcher can
+ * tell a server that still runs old code (the files under dist/web are read per request, so a rebuild changes them under it).
+ */
+export function createHttpServer(o: { hub: SnapshotHub; staticDir: string; build?: string }): Server {
   const root = resolve(o.staticDir);
 
   const server: Server = createServer((req, res) => {
@@ -53,6 +57,12 @@ export function createHttpServer(o: { hub: SnapshotHub; staticDir: string }): Se
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(o.hub.current()));
+      return;
+    }
+
+    if (rawPath === '/api/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ build: o.build ?? 'unknown', polledAt: o.hub.lastPollAt() }));
       return;
     }
 
