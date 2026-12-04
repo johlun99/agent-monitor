@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createStore } from '../../src/web/store.js';
+import { createStore, STALE_MS, CHECK_MS } from '../../src/web/store.js';
 import type { Snapshot } from '../../src/shared/model.js';
 
 class FakeES {
@@ -114,4 +114,125 @@ describe('store', () => {
     expect(store.current().offline).toBe(true);
     store.close();
   });
+
+describe('store liveness (alive events and silence)', () => {
+  /** a manual clock and interval: `advance(ms)` moves time and runs the interval callbacks that fall due */
+  function clock() {
+    let t = 1_000_000;
+    let cb: (() => void) | undefined;
+    const cleared: unknown[] = [];
+    return {
+      now: () => t,
+      setInterval: ((fn: () => void, ms: number) => { expect(ms).toBe(CHECK_MS); cb = fn; return 42; }) as unknown as typeof setInterval,
+      clearInterval: ((h: unknown) => { cleared.push(h); cb = undefined; }) as unknown as typeof clearInterval,
+      advance(ms: number) { t += ms; cb?.(); },
+      cleared,
+      active: () => cb !== undefined,
+    };
+  }
+  const makeLive = (c: ReturnType<typeof clock>) => createStore({
+    baseUrl: 'http://x',
+    EventSourceImpl: FakeES as unknown as typeof EventSource,
+    fetchImpl: (async () => ({ ok: true, json: async () => snap(1) })) as unknown as typeof fetch,
+    now: c.now, setInterval: c.setInterval, clearInterval: c.clearInterval,
+  });
+  const alive = (polledAt: number) => JSON.stringify({ polledAt });
+
+  it('uses 30 s and a 5 s check', () => {
+    expect([STALE_MS, CHECK_MS]).toEqual([30_000, 5_000]);
+  });
+
+  it('an alive with a stale polledAt makes it offline, and a fresh alive online again', async () => {
+    const c = clock();
+    const store = makeLive(c);
+    await flush();
+    expect(store.current().offline).toBe(false);
+    FakeES.last.emit('alive', alive(c.now() - STALE_MS - 1));
+    expect(store.current().offline).toBe(true);
+    expect(store.current().snapshot).toEqual(snap(1));   // keeps what it has
+    FakeES.last.emit('alive', alive(c.now() - 1000));
+    expect(store.current().offline).toBe(false);
+    store.close();
+  });
+
+  it('alives keep arriving but polledAt ages: offline once it is older than STALE_MS (server polls stalled)', async () => {
+    const c = clock();
+    const store = makeLive(c);
+    await flush();
+    const polledAt = c.now();
+    FakeES.last.emit('alive', alive(polledAt));
+    for (let i = 0; i < 6; i++) { c.advance(5000); FakeES.last.emit('alive', alive(polledAt)); }   // 30 s: not older than
+    expect(store.current().offline).toBe(false);
+    c.advance(5000);
+    expect(store.current().offline).toBe(true);
+    store.close();
+  });
+
+  it('silence for STALE_MS (no snapshot, no alive) makes it offline, re-evaluated by the timer', async () => {
+    const c = clock();
+    const store = makeLive(c);
+    await flush();
+    FakeES.last.emit('alive', alive(c.now()));
+    const l = vi.fn();
+    store.subscribe(l);
+    c.advance(25_000);
+    expect(store.current().offline).toBe(false);
+    c.advance(5_000);
+    expect(store.current().offline).toBe(false);   // exactly 30 s of silence
+    c.advance(5_000);
+    expect(store.current().offline).toBe(true);
+    expect(l).toHaveBeenCalledTimes(1);
+    c.advance(5_000);
+    expect(l).toHaveBeenCalledTimes(1);            // no repeat notification
+    // anything that arrives brings it back
+    FakeES.last.emit('alive', alive(c.now()));
+    expect(store.current().offline).toBe(false);
+    store.close();
+  });
+
+  it('silence from the very start counts too, and a snapshot event brings it back online', async () => {
+    const c = clock();
+    const store = makeLive(c);
+    await flush();
+    c.advance(STALE_MS + 5000);
+    expect(store.current().offline).toBe(true);
+    FakeES.last.emit('snapshot', JSON.stringify(snap(2)));
+    expect(store.current()).toEqual({ snapshot: snap(2), offline: false });
+    c.advance(CHECK_MS);                           // the polledAt from the earlier time must not flip it again
+    expect(store.current().offline).toBe(false);
+    store.close();
+  });
+
+  it('a snapshot event counts as a sign of life even when no alive arrives', async () => {
+    const c = clock();
+    const store = makeLive(c);
+    await flush();
+    for (let i = 0; i < 10; i++) { c.advance(10_000); FakeES.last.emit('snapshot', JSON.stringify(snap(10 + i))); }
+    expect(store.current().offline).toBe(false);
+    store.close();
+  });
+
+  it('ignores a malformed alive', async () => {
+    const c = clock();
+    const store = makeLive(c);
+    await flush();
+    FakeES.last.emit('alive', '{nope');
+    FakeES.last.emit('alive', JSON.stringify({ polledAt: 'x' }));
+    expect(store.current().offline).toBe(false);
+    store.close();
+  });
+
+  it('clears its timer on close, and does not start one without an event source', async () => {
+    const c = clock();
+    const store = makeLive(c);
+    expect(c.active()).toBe(true);
+    store.close();
+    expect(c.cleared).toEqual([42]);
+    expect(c.active()).toBe(false);
+    const c2 = clock();
+    const noEs = createStore({ baseUrl: 'http://x', EventSourceImpl: undefined, fetchImpl: (async () => { throw new Error('x'); }) as unknown as typeof fetch, now: c2.now, setInterval: c2.setInterval, clearInterval: c2.clearInterval });
+    if (typeof EventSource === 'undefined') expect(c2.active()).toBe(false);
+    noEs.close();
+  });
+});
 });
