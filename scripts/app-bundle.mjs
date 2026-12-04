@@ -86,9 +86,10 @@ fi`;
 /**
  * The bash launcher (the app's executable). It starts no process of its own: macOS kills the child processes of a
  * GUI app when the app's main process exits, and this one exits as soon as the window is open. Instead it asks launchd
- * to run the server (a LaunchAgent, see launchAgentPlist; bootstrapped on first use, then kickstarted), waits for it,
- * and opens the window with scripts/open.mjs (the one place that defines the Chrome profile and arguments).
- * Repo, Node, label, plist, port and log are baked in. Env: AI_MONITOR_DRY_OPEN=1 (exactly 1: open.mjs prints the
+ * to run the server (a LaunchAgent, see launchAgentPlist; bootstrapped on first use, then kickstarted), waits for the
+ * page (GET / is 200, not only /api/snapshot), and opens the window with scripts/open.mjs (the one place that defines the Chrome profile and arguments).
+ * A missing build is built first (also when a server runs); a server that
+ * answers /api/snapshot but not / is restarted with launchctl kickstart -k. Repo, Node, label, plist, port and log are baked in. Env: AI_MONITOR_DRY_OPEN=1 (exactly 1: open.mjs prints the
  * command instead of running it; failures go to stderr instead of a dialog).
  */
 export function launcherScript({ repoDir, nodePath, label, plistPath, port, logFile }) {
@@ -131,13 +132,42 @@ server_up() {
   esac
 }
 
-cd "$REPO"
+# The page itself answers 200. A server whose filesystem calls hang still answers /api/snapshot (from memory) but
+# never serves a file, so server_up alone is not enough.
+PAGE_TIMEOUT_S=2
+page_ok() {
+  local code
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time "$PAGE_TIMEOUT_S" "http://127.0.0.1:$PORT/" || true)
+  [[ "$code" == 200 ]]
+}
 
-if ! server_up; then
-  mkdir -p "$(dirname "$LOG_FILE")"
-  if [[ ! -f dist/server/main.js || ! -f dist/web/index.html ]]; then
-    npm run build >> "$LOG_FILE" 2>&1 || fail "npm run build misslyckades. Se $LOG_FILE"
+# Real deadline (SECONDS), not a count of sleeps: a slow curl must not stretch it.
+wait_for_page() {
+  local DEADLINE=$((SECONDS + 15))
+  while (( SECONDS < DEADLINE )); do
+    page_ok && return 0
+    sleep 0.25
+  done
+  page_ok
+}
+
+cd "$REPO"
+mkdir -p "$(dirname "$LOG_FILE")"
+
+# Build first, also when a server is up: it reads static files per request, so it serves the new ones.
+if [[ ! -f dist/server/main.js || ! -f dist/web/index.html ]]; then
+  echo "$(date '+%Y-%m-%d %H:%M:%S') ai-monitor: dist is incomplete; the app runs npm run build" >> "$LOG_FILE"
+  npm run build >> "$LOG_FILE" 2>&1 || fail "npm run build misslyckades. Se $LOG_FILE"
+fi
+
+if server_up; then
+  if ! page_ok; then
+    # Running but broken (for example every filesystem call hangs after a sleep): ask launchd to restart it.
+    echo "$(date '+%Y-%m-%d %H:%M:%S') ai-monitor: the server on port $PORT answers but / does not; the app asks launchd to restart $LABEL (launchctl kickstart -k)" >> "$LOG_FILE"
+    launchctl kickstart -k "gui/$UID/$LABEL" 2>> "$LOG_FILE" || fail "Servern på port $PORT svarar men visar ingen sida, och launchd ($LABEL) kunde inte starta om den. Se $LOG_FILE"
+    wait_for_page || fail "Servern på port $PORT svarar men visar ingen sida (väntade i upp till 15 s efter omstart). Se $LOG_FILE"
   fi
+else
   [[ -f "$PLIST" ]] || fail "LaunchAgent-filen $PLIST saknas – kör "'\`npm run install-app\`'" igen. Logg: $LOG_FILE"
   # The server runs as a launchd job, not as a child of this app: it outlives the launcher.
   if ! launchctl print "gui/$UID/$LABEL" >/dev/null 2>&1; then
@@ -145,13 +175,7 @@ if ! server_up; then
     launchctl bootstrap "gui/$UID" "$PLIST" 2>> "$LOG_FILE" || fail "Kunde inte ladda LaunchAgent $PLIST. Se $LOG_FILE"
   fi
   launchctl kickstart "gui/$UID/$LABEL" 2>> "$LOG_FILE" || fail "Kunde inte starta servern via launchd ($LABEL). Se $LOG_FILE"
-
-  DEADLINE=$((SECONDS + 15))
-  while (( SECONDS < DEADLINE )); do
-    server_up && break
-    sleep 0.25
-  done
-  server_up || fail "Servern svarade inte på port $PORT (väntade i upp till 15 s). Se $LOG_FILE"
+  wait_for_page || fail "Servern svarade inte på port $PORT (väntade i upp till 15 s). Se $LOG_FILE"
 fi
 
 exec "$NODE" scripts/open.mjs
@@ -194,7 +218,8 @@ exec "$NODE" dist/server/main.js
  */
 export function launchAgentPlist({ label, wrapperPath, repoDir, logFile, port, claudeHome }) {
   const str = (v) => `<string>${xmlEscape(v)}</string>`;
-  const env = [['PORT', String(parsePort(port))]];
+  // AI_MONITOR_LAUNCHD_LABEL lets the server ask launchd to restart it (launchctl kickstart -k) when its polls stall.
+  const env = [['PORT', String(parsePort(port))], ['AI_MONITOR_LAUNCHD_LABEL', parseLabel(label)]];
   if (claudeHome) env.push(['CLAUDE_HOME', claudeHome]);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

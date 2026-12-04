@@ -87,7 +87,7 @@ describe('launcher script', () => {
     expect(sh).toContain('launchctl bootstrap "gui/$UID" "$PLIST"');
     expect(sh).toContain('launchctl kickstart "gui/$UID/$LABEL"');
     expect(sh.indexOf('launchctl print')).toBeLessThan(sh.indexOf('launchctl bootstrap'));
-    expect(sh.indexOf('launchctl bootstrap')).toBeLessThan(sh.indexOf('launchctl kickstart'));
+    expect(sh.indexOf('launchctl bootstrap')).toBeLessThan(sh.indexOf('launchctl kickstart "gui/$UID/$LABEL"'));
     expect(sh).toMatch(/\[\[ -f "\$PLIST" \]\] \|\| fail/);
     expect(sh).not.toContain('nohup');
     expect(sh).not.toContain('disown');
@@ -128,9 +128,35 @@ describe('launcher script', () => {
 
   it('waits against a real 15 s deadline, and only AI_MONITOR_DRY_OPEN=1 means dry run', () => {
     expect(sh).toContain('DEADLINE=$((SECONDS + 15))');
+    expect(sh.match(/SECONDS \+ 15/g)).toHaveLength(1);
     expect(sh).toContain('(( SECONDS < DEADLINE ))');
     expect(sh).not.toContain('seq 1 60');
     expect(sh).toContain('"${AI_MONITOR_DRY_OPEN:-}" == 1');
+  });
+
+  it('builds a missing dist before it looks at the server (also when one is up), and logs that it does', () => {
+    const build = sh.indexOf('npm run build >>');
+    expect(build).toBeGreaterThan(-1);
+    expect(build).toBeLessThan(sh.indexOf('\nif server_up; then'));
+    const cond = sh.slice(sh.lastIndexOf('\nif [[', build), build);
+    expect(cond).toContain('dist/server/main.js');
+    expect(cond).toContain('dist/web/index.html');
+    expect(cond).not.toContain('server_up');
+  });
+
+  it('probes GET / for 200 within PAGE_TIMEOUT_S=2, and kickstarts -k a server that is up but does not serve the page', () => {
+    expect(sh).toContain('PAGE_TIMEOUT_S=2');
+    expect(sh).toContain('--max-time "$PAGE_TIMEOUT_S" "http://127.0.0.1:$PORT/"');
+    expect(sh).toMatch(/\[\[ "\$code" == 200 \]\]/);
+    expect(sh).toContain('launchctl kickstart -k "gui/$UID/$LABEL"');
+    const broken = sh.slice(sh.indexOf('if ! page_ok; then'), sh.indexOf('\nelse\n  [[ -f "$PLIST"'));
+    // log line first, then kickstart -k, then the wait for the page; the alert names the log
+    expect(broken.indexOf('>> "$LOG_FILE"')).toBeGreaterThan(-1);
+    expect(broken.indexOf('>> "$LOG_FILE"')).toBeLessThan(broken.indexOf('launchctl kickstart -k "gui'));
+    expect(broken.indexOf('launchctl kickstart -k "gui')).toBeLessThan(broken.indexOf('wait_for_page'));
+    expect(broken).toMatch(/fail "[^"\n]*Se \$LOG_FILE"/);
+    // when no server answers it waits for the page, not only for the server
+    expect(sh.slice(sh.indexOf('\nelse\n  [[ -f "$PLIST"'))).toContain('wait_for_page || fail "Servern svarade inte på port $PORT');
   });
 
   it('has Swedish alerts only', () => {
@@ -239,10 +265,18 @@ describe('LaunchAgent plist', () => {
       WorkingDirectory: opts.repoDir,
       StandardOutPath: opts.logFile,
       StandardErrorPath: opts.logFile,
-      EnvironmentVariables: { PORT: '4317' },
+      EnvironmentVariables: { PORT: '4317', AI_MONITOR_LAUNCHD_LABEL: LABEL },
       RunAtLoad: false,
     });
     expect(xml).not.toContain('KeepAlive');
+  });
+
+  it('passes its own label to the server (so that it can ask launchd to restart it), XML-escaped, still without KeepAlive', () => {
+    const xml = launchAgentPlist(opts);
+    expect(xml).toMatch(/<key>AI_MONITOR_LAUNCHD_LABEL<\/key>\s*<string>local\.ai-monitor\.test-unit<\/string>/);
+    expect(xml).toMatch(/<key>RunAtLoad<\/key>\s*<false\/>/);
+    expect(xml).not.toContain('KeepAlive');
+    expect(() => launchAgentPlist({ ...opts, label: 'a<b' })).toThrow(/label/);
   });
 
   it('is valid plist XML', () => {
@@ -263,7 +297,7 @@ describe('LaunchAgent plist', () => {
 
   it('can carry CLAUDE_HOME for a test install, and nothing else but PORT', () => {
     const json = toJson(launchAgentPlist({ ...opts, claudeHome: '/tmp/ch' }));
-    expect(json.EnvironmentVariables).toEqual({ PORT: '4317', CLAUDE_HOME: '/tmp/ch' });
+    expect(json.EnvironmentVariables).toEqual({ PORT: '4317', AI_MONITOR_LAUNCHD_LABEL: LABEL, CLAUDE_HOME: '/tmp/ch' });
   });
 
   it('has the real label as the default', () => {
@@ -382,9 +416,22 @@ describe('installBundle and uninstallBundle', () => {
         (err, stdout, stderr) => res({ status: err ? Number((err as { code?: number }).code ?? 1) : 0, stdout, stderr }));
     });
   const listen = async () => {
-    server = createServer((req, res) => { res.writeHead(req.url === '/api/snapshot' ? 200 : 404).end('{}'); });
+    server = createServer((req, res) => { res.writeHead(req.url === '/api/snapshot' || req.url === '/' ? 200 : 404).end('{}'); });
     await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
     return (server.address() as { port: number }).port;
+  };
+  /** a broken server: /api/snapshot answers 200 from memory, but `/` never answers (like a hung filesystem) */
+  const listenBroken = async () => {
+    server = createServer((req, res) => { if (req.url === '/api/snapshot') res.writeHead(200).end('{}'); });
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
+    return (server.address() as { port: number }).port;
+  };
+  /** a directory for PATH with a fake `launchctl` that records its arguments; with `healSocket` it also makes `/` answer after a kickstart */
+  const fakeLaunchctlBin = async (script = '') => {
+    const bin = await tmp();
+    const record = join(bin, 'calls.txt');
+    await writeFile(join(bin, 'launchctl'), `#!/bin/bash\necho "$*" >> ${shellQuote(record)}\n${script}\nexit 0\n`, { mode: 0o755 });
+    return { bin, calls: async () => (await readFile(record, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean) };
   };
 
   it('writes the bundle (launcher and server wrapper both 755) and the LaunchAgent plist, and replaces an existing bundle', async () => {
@@ -410,7 +457,7 @@ describe('installBundle and uninstallBundle', () => {
     const plist = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', o.plist], { encoding: 'utf8' }).stdout);
     expect(plist).toMatchObject({
       Label: LABEL, ProgramArguments: ['/bin/bash', join(app, 'Contents/MacOS/ai-monitor-server')], WorkingDirectory: REPO,
-      StandardOutPath: o.logFile, StandardErrorPath: o.logFile, EnvironmentVariables: { PORT: '4317' }, RunAtLoad: false,
+      StandardOutPath: o.logFile, StandardErrorPath: o.logFile, EnvironmentVariables: { PORT: '4317', AI_MONITOR_LAUNCHD_LABEL: LABEL }, RunAtLoad: false,
     });
     expect(plist.KeepAlive).toBeUndefined();
 
@@ -458,7 +505,7 @@ describe('installBundle and uninstallBundle', () => {
     const app = await installBundle({ ...opts(o), port: 52111, claudeHome: '/tmp/ch' });
     expect(await readFile(join(app, 'Contents/MacOS/ai-monitor'), 'utf8')).toMatch(/^PORT=52111$/m);
     const plist = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', o.plist], { encoding: 'utf8' }).stdout);
-    expect(plist.EnvironmentVariables).toEqual({ PORT: '52111', CLAUDE_HOME: '/tmp/ch' });
+    expect(plist.EnvironmentVariables).toEqual({ PORT: '52111', AI_MONITOR_LAUNCHD_LABEL: LABEL, CLAUDE_HOME: '/tmp/ch' });
   });
 
   it('the installed launcher leaves a running server alone, runs no launchctl and opens the window as a dry run', async () => {
@@ -472,6 +519,62 @@ describe('installBundle and uninstallBundle', () => {
     // the label is a unique test one and was never bootstrapped
     const print = spawnSync('launchctl', ['print', `gui/${process.getuid!()}/${LABEL}`], { encoding: 'utf8' });
     expect(print.status).not.toBe(0);
+  });
+
+  it('a server whose / never answers (but /api/snapshot does) is restarted: the launcher calls `launchctl kickstart -k gui/<uid>/<label>` and waits for the page', async () => {
+    const o = await setup();
+    const port = await listenBroken();
+    const app = await installBundle({ ...opts(o), port });
+    const fake = await fakeLaunchctlBin();
+    // after the kickstart the "restarted server" serves / : the fake does it by swapping the handler
+    server!.removeAllListeners('request');
+    server!.on('request', (req, res) => {
+      if (req.url === '/api/snapshot') return void res.writeHead(200).end('{}');
+      void fake.calls().then((c) => { if (c.some((l) => l.startsWith('kickstart -k'))) res.writeHead(200).end('<html>'); });
+    });
+    const out = await runLauncher(app, { PATH: `${fake.bin}:${process.env.PATH}` });
+    expect(out.status, out.stderr).toBe(0);
+    expect(await fake.calls()).toEqual([`kickstart -k gui/${process.getuid!()}/${LABEL}`]);
+    expect(await readFile(o.logFile, 'utf8')).toMatch(/ ai-monitor: the server on port \d+ answers but \/ does not/);
+    expect(out.stdout).toContain(`--app=http://127.0.0.1:${port}/`);
+  }, 30_000);
+
+  it('a server that is still broken after the kickstart makes the launcher alert with the log path (dry run: stderr) and exit 1', async () => {
+    const o = await setup();
+    const port = await listenBroken();
+    const app = await installBundle({ ...opts(o), port });
+    const fake = await fakeLaunchctlBin();
+    const started = Date.now();
+    const out = await runLauncher(app, { PATH: `${fake.bin}:${process.env.PATH}` });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('visar ingen sida');
+    expect(out.stderr).toContain(o.logFile);
+    expect(Date.now() - started).toBeLessThan(25_000);
+    expect(await fake.calls()).toEqual([`kickstart -k gui/${process.getuid!()}/${LABEL}`]);
+  }, 40_000);
+
+  it('does not kickstart a healthy server', async () => {
+    const o = await setup();
+    const port = await listen();
+    const app = await installBundle({ ...opts(o), port });
+    const fake = await fakeLaunchctlBin();
+    const out = await runLauncher(app, { PATH: `${fake.bin}:${process.env.PATH}` });
+    expect(out.status, out.stderr).toBe(0);
+    expect(await fake.calls()).toEqual([]);
+  });
+
+  it('builds a missing dist even when a server is up (npm run build, output in the log)', async () => {
+    const o = await setup();
+    const port = await listen();
+    const repo = await tmp();
+    await cp(join(REPO, 'scripts'), join(repo, 'scripts'), { recursive: true });
+    await writeFile(join(repo, 'package.json'), '{"name":"x","version":"1.0.0","scripts":{"build":"echo fake-build-ran"}}');
+    await mkdir(join(repo, 'assets'));
+    await cp(join(REPO, 'assets/AppIcon.icns'), join(repo, 'assets/AppIcon.icns'));
+    const app = await installBundle({ ...opts(o), repoDir: repo, port });
+    const out = await runLauncher(app, {});
+    expect(out.status, out.stderr).toBe(0);
+    expect(await readFile(o.logFile, 'utf8')).toContain('fake-build-ran');
   });
 
   it('the launcher ignores a PORT in its environment: the baked port is the one launchd uses', async () => {
@@ -535,6 +638,10 @@ describe('installBundle and uninstallBundle', () => {
     await cp(join(REPO, 'scripts'), join(repo, 'scripts'), { recursive: true });
     await cp(join(REPO, 'assets'), join(repo, 'assets'), { recursive: true });
     await cp(join(REPO, 'package.json'), join(repo, 'package.json'));
+    await mkdir(join(repo, 'dist/server'), { recursive: true });
+    await mkdir(join(repo, 'dist/web'), { recursive: true });
+    await writeFile(join(repo, 'dist/server/main.js'), '');
+    await writeFile(join(repo, 'dist/web/index.html'), '');
     // what install-app.mjs does to find the repo: from the script's own URL
     const fromUrl = repoDirFrom(pathToFileURL(join(repo, 'scripts', 'install-app.mjs')).href);
     expect(fromUrl).toBe(repo);
@@ -690,7 +797,7 @@ describe('installBundle and uninstallBundle', () => {
       expect((await stat(join(dest, BUNDLE_NAME, 'Contents/MacOS/ai-monitor-server'))).isFile()).toBe(true);
       await expect(stat(join(stateDir, 'server.pid'))).rejects.toThrow();
       const plist = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', join(launchAgentsDir, `${label}.plist`)], { encoding: 'utf8' }).stdout);
-      expect(plist).toMatchObject({ Label: label, StandardOutPath: join(stateDir, 'server.log'), EnvironmentVariables: { PORT: '52999' } });
+      expect(plist).toMatchObject({ Label: label, StandardOutPath: join(stateDir, 'server.log'), EnvironmentVariables: { PORT: '52999', AI_MONITOR_LAUNCHD_LABEL: label } });
       // loaded by the installer but not started (RunAtLoad false, no process)
       expect(loaded()).toBe(true);
       expect(spawnSync('launchctl', ['print', target], { encoding: 'utf8' }).stdout).toMatch(/^\tstate = not running$/m);
