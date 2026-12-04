@@ -1,0 +1,1 @@
+{"type": "assistant", "timestamp": "2026-12-04T12:00:20Z", "isSidechain": false, "message": {"id": "msg_w1", "usage": {"input_tokens": 600, "output_tokens": 300, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 0, "output_tokens_details": {"thinking_tokens": 0}}}, "cwd": "/Users/x/work/nordic-shop/.claude/worktrees/x"}

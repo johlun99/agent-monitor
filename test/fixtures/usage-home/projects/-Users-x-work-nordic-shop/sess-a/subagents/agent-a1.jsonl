@@ -1,0 +1,1 @@
+{"type": "assistant", "timestamp": "2026-12-04T12:00:20Z", "isSidechain": true, "message": {"id": "msg_sa1", "usage": {"input_tokens": 3000, "output_tokens": 800, "cache_creation_input_tokens": 200, "cache_read_input_tokens": 0, "output_tokens_details": {"thinking_tokens": 0}}}, "cwd": "/Users/x/work/nordic-shop"}
