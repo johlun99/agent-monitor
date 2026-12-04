@@ -224,6 +224,100 @@ describe('token tracker windows and files', () => {
   });
 });
 
+describe('token tracker rate window', () => {
+  it('shows the same rate early, mid and late in a minute (sliding 120 s window)', async () => {
+    const base = Date.parse('2026-12-04T12:10:00Z');
+    for (const sec of [1, 30, 59]) {
+      const at = base + sec * 1000;
+      const root = path.join(dir, `c${sec}`);
+      const file = path.join(root, '-Users-x-work-nordic-shop', 's.jsonl');
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      // A steady 10 tokens per second = 600 per minute, up to and including `at`.
+      const lines: string[] = [];
+      for (let i = 0; i <= 400; i++) lines.push(assistant({ id: `m${i}`, at: at - i * 1000, tokens: 10, cwd: SHOP }));
+      await fsp.writeFile(file, lines.join('\n') + '\n');
+      const t = createTokenTracker({ projectsDir: root, now: () => at });
+      await t.step();
+      const v = t.perSession(at).get('s') ?? 0;
+      expect(Math.abs(v - 600), `perSession at :${sec}`).toBeLessThanOrEqual(100);
+      expect(Math.abs(t.nowPerMin(at) - 600), `nowPerMin at :${sec}`).toBeLessThanOrEqual(100);
+    }
+  });
+});
+
+describe('token tracker steady-state work', () => {
+  function countFs() {
+    const calls = { open: 0, readdir: 0 };
+    const realOpen = fsp.open.bind(fsp);
+    const realReaddir = fsp.readdir.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'open').mockImplementation(async (...args: Parameters<typeof fsp.open>) => { calls.open++; return realOpen(...args); });
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (...args: unknown[]) => { calls.readdir++; return realReaddir(...args); }) as never);
+    return calls;
+  }
+
+  it('does no opens, reads or re-listing when nothing changed', async () => {
+    await writeSession('s1', [assistant({ id: 'a', at: NOW - 10_000, tokens: 100, cwd: SHOP })]);
+    await writeSession('s1', [assistant({ id: 'b', at: NOW - 10_000, tokens: 200, cwd: SHOP, side: true })], { sub: 'agent-a.jsonl' });
+    await writeSession('s2', [assistant({ id: 'c', at: NOW - 10_000, tokens: 400, cwd: SHOP })], { project: '-Users-x-work-summer-site' });
+    const t = createTokenTracker({ projectsDir: dir, now });
+    await t.step();
+    expect(total(t)).toBe(700);
+    const calls = countFs();
+    await t.step();
+    await t.step();
+    expect(calls).toEqual({ open: 0, readdir: 0 });
+    expect(total(t)).toBe(700);
+  });
+
+  it('still notices new files, new subagent files and appended bytes', async () => {
+    const f = await writeSession('s1', [assistant({ id: 'a', at: NOW - 10_000, tokens: 1, cwd: SHOP })]);
+    await writeSession('s1', [assistant({ id: 'b', at: NOW - 10_000, tokens: 10, cwd: SHOP, side: true })], { sub: 'agent-a.jsonl' });
+    const t = createTokenTracker({ projectsDir: dir, now });
+    await t.step();
+    await t.step();
+    const subDir = path.join(dir, '-Users-x-work-nordic-shop', 's1', 'subagents');
+    await fsp.writeFile(path.join(subDir, 'agent-b.jsonl'), assistant({ id: 'c', at: NOW - 5_000, tokens: 100, cwd: SHOP, side: true }) + '\n');
+    await writeSession('s9', [assistant({ id: 'd', at: NOW - 5_000, tokens: 1000, cwd: SHOP })], { sub: 'agent-a.jsonl' }); // a new session dir
+    await fsp.appendFile(f, assistant({ id: 'e', at: NOW - 5_000, tokens: 10_000, cwd: SHOP }) + '\n');
+    await t.step();
+    expect(total(t)).toBe(11_111);
+  });
+});
+
+describe('token tracker failing files', () => {
+  it('keeps going when one file cannot be opened', async () => {
+    const bad = await writeSession('bad', [assistant({ id: 'x', at: NOW - 10_000, tokens: 5, cwd: SHOP })]);
+    await writeSession('good', [assistant({ id: 'y', at: NOW - 10_000, tokens: 70, cwd: SHOP })]);
+    await fsp.utimes(bad, (NOW + 5_000) / 1000, (NOW + 5_000) / 1000); // freshest, so it is handled first
+    await fsp.chmod(bad, 0o000);
+    try {
+      const t = createTokenTracker({ projectsDir: dir, now });
+      await expect(t.step()).resolves.toBeUndefined();
+      expect(total(t)).toBe(70);
+    } finally {
+      await fsp.chmod(bad, 0o644);
+    }
+  });
+
+  it('keeps going when reading a file fails halfway', async () => {
+    const bad = await writeSession('bad', [assistant({ id: 'x', at: NOW - 10_000, tokens: 5, cwd: SHOP })]);
+    await writeSession('good', [assistant({ id: 'y', at: NOW - 10_000, tokens: 70, cwd: SHOP })]);
+    await fsp.utimes(bad, (NOW + 5_000) / 1000, (NOW + 5_000) / 1000);
+    const realOpen = fsp.open.bind(fsp);
+    vi.spyOn(fsp, 'open').mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+      const handle = await realOpen(...args);
+      if (String(args[0]).endsWith('bad.jsonl')) {
+        (handle as unknown as { read: unknown }).read = async () => { throw Object.assign(new Error('EIO'), { code: 'EIO' }); };
+      }
+      return handle;
+    });
+    const t = createTokenTracker({ projectsDir: dir, now });
+    await expect(t.step()).resolves.toBeUndefined();
+    await expect(t.step()).resolves.toBeUndefined();
+    expect(total(t)).toBe(70);
+  });
+});
+
 describe('token tracker budget', () => {
   it('stops after budgetMs, also in the middle of a file, and still ends on the exact total', async () => {
     // ~3 MB, oldest lines first; the first 10 % are older than the window and must never be counted.

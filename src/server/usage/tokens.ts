@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { projectName } from '../sources/claude/paths.js';
@@ -61,9 +62,11 @@ interface FileState {
   /** Forward position: every byte before it has been handled. */
   offset: number;
   pending: Buffer;
+  /** Size and mtime at the last step that left nothing to read; equal values mean the file can be skipped. */
+  settled?: { size: number; mtimeMs: number };
 }
 interface SessionData { minutes: Map<number, number>; seen: Map<string, number> }
-interface Found { path: string; session: string; sub: boolean; mtimeMs: number }
+interface Found { path: string; session: string; sub: boolean; size: number; mtimeMs: number }
 
 const minuteOf = (at: number): number => Math.floor(at / MINUTE) * MINUTE;
 const round100 = (n: number): number => Math.round(n / 100) * 100;
@@ -80,6 +83,8 @@ export function createTokenTracker(o: {
   const files = new Map<string, FileState>();
   const sessions = new Map<string, SessionData>();
   const projects = new Map<string, Map<number, number>>();
+  /** Directory listings, re-read only when the directory's own mtime changed. */
+  const listings = new Map<string, { mtimeMs: number; entries: Dirent[] }>();
   let running: Promise<void> | undefined;
 
   function add(session: string, line: UsageLine): void {
@@ -111,11 +116,25 @@ export function createTokenTracker(o: {
 
   async function discover(cutoff: number): Promise<Found[]> {
     const out: Found[] = [];
-    const list = async (dir: string) => fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const visited = new Set<string>();
+    const list = async (dir: string): Promise<Dirent[]> => {
+      try {
+        const { mtimeMs } = await fs.stat(dir);
+        visited.add(dir);
+        const hit = listings.get(dir);
+        if (hit && hit.mtimeMs === mtimeMs) return hit.entries;
+        const entries = await fs.readdir(dir, { withFileTypes: true });
+        listings.set(dir, { mtimeMs, entries });
+        return entries;
+      } catch {
+        listings.delete(dir);
+        return [];
+      }
+    };
     const consider = async (p: string, session: string, sub: boolean) => {
       try {
         const st = await fs.stat(p);
-        if (st.mtimeMs > cutoff) out.push({ path: p, session, sub, mtimeMs: st.mtimeMs });
+        if (st.mtimeMs > cutoff) out.push({ path: p, session, sub, size: st.size, mtimeMs: st.mtimeMs });
       } catch { /* vanished between readdir and stat */ }
     };
     for (const proj of await list(o.projectsDir)) {
@@ -134,6 +153,7 @@ export function createTokenTracker(o: {
         }
       }
     }
+    for (const d of listings.keys()) if (!visited.has(d)) listings.delete(d);
     return out.sort((a, b) => b.mtimeMs - a.mtimeMs); // freshest first
   }
 
@@ -232,6 +252,7 @@ export function createTokenTracker(o: {
         }
         if (now() >= deadline) return true;
       }
+      f.settled = { size: file.size, mtimeMs: file.mtimeMs };
       return false;
     } finally {
       await handle.close();
@@ -247,7 +268,15 @@ export function createTokenTracker(o: {
     const live = new Set(found.map((x) => x.path));
     for (const p of files.keys()) if (!live.has(p)) files.delete(p);
     for (const file of found) {
-      if (await work(file, cutoff, deadline)) return;
+      const known = files.get(file.path);
+      if (known && !known.back && known.settled?.size === file.size && known.settled.mtimeMs === file.mtimeMs) continue;
+      try {
+        if (await work(file, cutoff, deadline)) return;
+      } catch {
+        // One unreadable file (EIO, EACCES, a race with deletion) must not stall the files after it.
+        // Its state is dropped; a later scan starts over and the dedup set keeps it from double counting.
+        files.delete(file.path);
+      }
     }
   }
 
@@ -257,9 +286,16 @@ export function createTokenTracker(o: {
   }
 
   function recentPerMin(now_: number, minutes: Iterable<[number, number]>): number {
-    const from = minuteOf(now_) - MINUTE; // the previous and the current minute-bucket
+    // Sliding 120 s window over minute-buckets: the current and previous bucket in full, and the one before
+    // that weighted by what is left of the window (tokens assumed evenly spread within a minute).
+    const current = minuteOf(now_);
+    const edgeWeight = 1 - (now_ - current) / MINUTE;
     let sum = 0;
-    for (const [k, v] of minutes) if (k >= from && k <= now_) sum += v;
+    for (const [k, v] of minutes) {
+      if (k > now_) continue;
+      if (k >= current - MINUTE) sum += v;
+      else if (k === current - 2 * MINUTE) sum += v * edgeWeight;
+    }
     return round100(sum / 2);
   }
 
