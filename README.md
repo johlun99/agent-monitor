@@ -29,8 +29,8 @@ npm run open     # open it in a Chrome app window (needs npm start)
 `npm run install-app` (under `nvm use 22`) builds `~/Applications/AI Monitor.app` (`--dest=<dir>` for another folder; it
 replaces an existing bundle and prints the path) and the LaunchAgent that runs the server,
 `~/Library/LaunchAgents/local.ai-monitor.server.plist`. Start the app from the Dock, Spotlight or Launchpad: if nothing
-answers on the port it builds `dist/` when that is missing, asks launchd to start the server, waits for it and opens the
-window with `scripts/open.mjs`. The server is a launchd job, not a child of the app: macOS ends the child processes of a
+answers on the port it asks launchd to start the server, waits for the page and opens the window with `scripts/open.mjs`
+(it builds `dist/` first when that is missing; see the recovery section below). The server is a launchd job, not a child of the app: macOS ends the child processes of a
 GUI app when the app quits, and the launcher quits as soon as the window is open, so a server it started itself would
 die within seconds. The job has `RunAtLoad` false and no `KeepAlive`: nothing starts at login, only when you start the
 app. Its log is `~/Library/Logs/ai-monitor/server.log`. The repo, Node, port and label are baked in
@@ -59,7 +59,32 @@ for instance) the app loads it at its next start and writes a line about it to t
 - `npm run e2e-app -- <preloaded|fallback>` is the real check (macOS, not part of `npm test`) that the server outlives the
   launcher: it installs into temp dirs with a test label and a free port, starts the app through LaunchServices in dry-run
   mode and requires the server to keep answering for 10 s after the launcher exited, then stops and cleans up.
+- `npm run e2e-watchdog` is the real check (macOS, not part of `npm test`) of the recovery below: it installs into temp
+  dirs with a test label, makes the poll hang on a FIFO and requires launchd to give the server a new pid that answers.
 - `npm run make-icon` re-renders `assets/icon.svg` with Chrome headless into `assets/AppIcon.icns` (PNGs in `shots/icon/`).
+
+## Recovery: stall watchdog, health-checked launcher
+
+After a macOS sleep every filesystem call of the server once stopped completing while the network still worked: the
+poll never finished, `/api/snapshot` served old data and the window stayed grey. Libuv cannot be fixed from here, so
+the server notices and restarts itself:
+
+- **Watchdog.** Every 5 s the server checks when its latest poll finished. If that is more than 30 s ago it logs a line
+  (including the open resources, for example `FSReqPromise×3 TCPServerWrap×1`) and runs `launchctl kickstart -k
+  gui/<uid>/<label>` (the label comes from `AI_MONITOR_LAUNCHD_LABEL`, set in the LaunchAgent plist). launchd sends
+  SIGTERM and starts the server again, so there is still no `KeepAlive` and no start at login. Without the label (for
+  example under `npm start`) or if the kickstart fails it logs why and exits with status 1. A gap of more than 15 s between
+  two checks means the Mac slept: the clock starts over instead of firing. Every log line is `<ISO time> ai-monitor: <text>`
+  in `~/Library/Logs/ai-monitor/server.log`.
+- **Live signal.** `/events` sends `event: alive` every 5 s with `{"polledAt": <ms>}` (the time of the latest finished
+  poll). The window marks itself offline when `polledAt`, or every event, is older than 30 s.
+- **Missing build.** `/` answers `503` with `Webbappen är inte byggd – kör npm run build` when `dist/web/index.html`
+  does not exist (other missing files stay 404). `npm run build` ends with `scripts/check-build.mjs`, which fails if
+  `dist/server/main.js` or `dist/web/index.html` is missing.
+- **The app fixes a broken server.** When started, AI Monitor.app builds `dist/` if it is incomplete (also when a server is
+  running: files are read per request), and if the server answers `/api/snapshot` but not `GET /` within 2 s it runs
+  `launchctl kickstart -k` and waits up to 15 s for the page before it opens the window. If that fails it shows an alert
+  with the log path.
 
 ## In the window
 
