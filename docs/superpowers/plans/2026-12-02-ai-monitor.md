@@ -241,7 +241,8 @@ export type ThemeFactory = () => Theme;
 - Produces: HTTP på `127.0.0.1:${PORT ?? 4317}`:
   `GET /api/snapshot` → `Snapshot` (application/json).
   `GET /events` → `text/event-stream`, där första eventet skickas direkt och därefter ett vid varje ändring: `event: snapshot\ndata: <json>\n\n`.
-  Heartbeat `: ping\n\n` var 15:e s.
+  Livstecken: `event: alive\ndata: {"polledAt":<ms>}\n\n` var 5:e s (och direkt efter första snapshoten), där `polledAt` är när hubbens senaste poll blev klar.
+  `GET /api/health` → `{"build":"<sekunder>","polledAt":<ms>}` (application/json, `build` = mtime i sekunder för `dist/server/main.js`).
   `GET /` och `/assets/*` → `dist/web`.
   - `formatSseEvent(event: string, data: unknown): string`
   - `createSnapshotHub(o: { source: Source; pollMs?: number; debounceMs?: number; now?: () => number }): { start(): void; stop(): void; current(): Snapshot; subscribe(l: (s: Snapshot) => void): () => void }`

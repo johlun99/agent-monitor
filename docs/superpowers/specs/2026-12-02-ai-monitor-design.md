@@ -86,7 +86,9 @@ server (Node 22, TS, inga runtime-deps)
    → HTTP på 127.0.0.1:4317 (PORT via env)
         GET /               statiska filer (byggd frontend)
         GET /api/snapshot   senaste Snapshot (JSON)
-        GET /events         SSE: event "snapshot" vid varje ändring + heartbeat var 15:e s
+        GET /api/health     { build, polledAt }: bygg-id (mtime i sekunder för dist/server/main.js) och när senaste pollen blev klar
+        GET /events         SSE: event "snapshot" vid varje ändring och vid anslutning (när hubben är redo),
+                            plus event "alive" var 5:e s med {"polledAt":<ms>}
    ▼
 web (Vite, TS, Canvas 2D)
    Store (senaste snapshot + härledda övergångar)
