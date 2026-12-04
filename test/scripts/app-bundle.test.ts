@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { execFile, spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -149,7 +150,7 @@ describe('launcher script', () => {
     expect(sh).toContain('--max-time "$PAGE_TIMEOUT_S" "http://127.0.0.1:$PORT/"');
     expect(sh).toMatch(/\[\[ "\$code" == 200 \]\]/);
     expect(sh).toContain('launchctl kickstart -k "gui/$UID/$LABEL"');
-    const broken = sh.slice(sh.indexOf('if ! page_ok; then'), sh.indexOf('\nelse\n  [[ -f "$PLIST"'));
+    const broken = sh.slice(sh.indexOf('if [[ -n "$WHY" ]]; then'), sh.indexOf('\nelse\n  [[ -f "$PLIST"'));
     // log line first, then kickstart -k, then the wait for the page; the alert names the log
     expect(broken.indexOf('>> "$LOG_FILE"')).toBeGreaterThan(-1);
     expect(broken.indexOf('>> "$LOG_FILE"')).toBeLessThan(broken.indexOf('launchctl kickstart -k "gui'));
@@ -157,6 +158,20 @@ describe('launcher script', () => {
     expect(broken).toMatch(/fail "[^"\n]*Se \$LOG_FILE"/);
     // when no server answers it waits for the page, not only for the server
     expect(sh.slice(sh.indexOf('\nelse\n  [[ -f "$PLIST"'))).toContain('wait_for_page || fail "Servern svarade inte på port $PORT');
+  });
+
+  it('compares the build on disk (mtime seconds of dist/server/main.js, after the build step) with /api/health, and restarts a server of another build', () => {
+    expect(sh).toContain('BUILD_ID="$(stat -f %m dist/server/main.js)"');
+    expect(sh.indexOf('BUILD_ID="$(stat')).toBeGreaterThan(sh.indexOf('npm run build >>'));
+    expect(sh.indexOf('BUILD_ID="$(stat')).toBeLessThan(sh.indexOf('\nif server_up; then'));
+    expect(sh).toContain('"http://127.0.0.1:$PORT/api/health"');
+    const outdated = sh.slice(sh.indexOf('build_ok() {'), sh.indexOf('\ncd "$REPO"'));
+    expect(outdated).toContain('--max-time "$PAGE_TIMEOUT_S"');
+    const branch = sh.slice(sh.indexOf('\nif server_up; then'), sh.indexOf('\nelse\n  [[ -f "$PLIST"'));
+    expect(branch).toContain('elif ! build_ok; then');
+    // the same restart path (log line, kickstart -k, wait for the page) serves both reasons
+    expect(branch.match(/launchctl kickstart -k "gui/g)).toHaveLength(1);
+    expect(branch).toContain('wait_for_page');
   });
 
   it('has Swedish alerts only', () => {
@@ -415,8 +430,17 @@ describe('installBundle and uninstallBundle', () => {
       execFile(join(app, 'Contents/MacOS/ai-monitor'), [], { env: { ...process.env, AI_MONITOR_DRY_OPEN: '1', ...env } },
         (err, stdout, stderr) => res({ status: err ? Number((err as { code?: number }).code ?? 1) : 0, stdout, stderr }));
     });
-  const listen = async () => {
-    server = createServer((req, res) => { res.writeHead(req.url === '/api/snapshot' || req.url === '/' ? 200 : 404).end('{}'); });
+  /** the build id of a repo's dist, as the server computes it (mtime of main.js in whole seconds) */
+  const buildOf = (repo: string) => String(Math.floor(statSync(join(repo, 'dist/server/main.js')).mtimeMs / 1000));
+  /** a healthy server: /api/snapshot and / answer 200, /api/health reports the build of `repo`'s dist (read per request) or `health` */
+  const listen = async (repo = REPO, health: 'match' | 'none' | 'other' = 'match') => {
+    server = createServer((req, res) => {
+      if (req.url === '/api/health') {
+        if (health === 'none') return void res.writeHead(404).end('Not found');
+        return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ build: health === 'match' ? buildOf(repo) : '1', polledAt: 1 }));
+      }
+      res.writeHead(req.url === '/api/snapshot' || req.url === '/' ? 200 : 404).end('{}');
+    });
     await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
     return (server.address() as { port: number }).port;
   };
@@ -563,12 +587,37 @@ describe('installBundle and uninstallBundle', () => {
     expect(await fake.calls()).toEqual([]);
   });
 
+  it('a server without /api/health (an old one) or of another build is restarted with `kickstart -k`, logged, before the window opens', async () => {
+    for (const health of ['none', 'other'] as const) {
+      const o = await setup();
+      const port = await listen(REPO, health);
+      const app = await installBundle({ ...opts(o), port });
+      const fake = await fakeLaunchctlBin();
+      const out = await runLauncher(app, { PATH: `${fake.bin}:${process.env.PATH}` });
+      expect(out.status, `${health}: ${out.stderr}`).toBe(0);
+      expect(await fake.calls(), health).toEqual([`kickstart -k gui/${process.getuid!()}/${LABEL}`]);
+      expect(await readFile(o.logFile, 'utf8'), health).toMatch(/ ai-monitor: the server on port \d+ runs another build than dist\/server\/main\.js \(\d+\) or has no \/api\/health; the app asks launchd to restart/);
+      expect(out.stdout).toContain(`--app=http://127.0.0.1:${port}/`);
+      server!.close();
+    }
+  }, 30_000);
+
+  it('a server that reports the matching build is left alone (no launchctl call)', async () => {
+    const o = await setup();
+    const port = await listen(REPO, 'match');
+    const app = await installBundle({ ...opts(o), port });
+    const fake = await fakeLaunchctlBin();
+    const out = await runLauncher(app, { PATH: `${fake.bin}:${process.env.PATH}` });
+    expect(out.status, out.stderr).toBe(0);
+    expect(await fake.calls()).toEqual([]);
+  });
+
   it('builds a missing dist even when a server is up (npm run build, output in the log)', async () => {
     const o = await setup();
-    const port = await listen();
     const repo = await tmp();
+    const port = await listen(repo);   // reports the build id of this repo's dist/server/main.js, which the fake build creates
     await cp(join(REPO, 'scripts'), join(repo, 'scripts'), { recursive: true });
-    await writeFile(join(repo, 'package.json'), '{"name":"x","version":"1.0.0","scripts":{"build":"echo fake-build-ran"}}');
+    await writeFile(join(repo, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', scripts: { build: 'echo fake-build-ran && mkdir -p dist/server dist/web && touch dist/server/main.js dist/web/index.html' } }));
     await mkdir(join(repo, 'assets'));
     await cp(join(REPO, 'assets/AppIcon.icns'), join(repo, 'assets/AppIcon.icns'));
     const app = await installBundle({ ...opts(o), repoDir: repo, port });
@@ -649,7 +698,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(repoDirFrom('file:///Users/x/%C3%A5%C3%A4%C3%B6/scripts/install-app.mjs')).toBe('/Users/x/åäö');
 
     const o = await setup();
-    const port = await listen();
+    const port = await listen(repo);
     const app = await installBundle({ ...opts(o), repoDir: fromUrl, port });
     const launcher = await readFile(join(app, 'Contents/MacOS/ai-monitor'), 'utf8');
     expect(launcher).toContain(`REPO=${shellQuote(repo)}`);

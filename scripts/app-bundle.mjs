@@ -89,7 +89,7 @@ fi`;
  * to run the server (a LaunchAgent, see launchAgentPlist; bootstrapped on first use, then kickstarted), waits for the
  * page (GET / is 200, not only /api/snapshot), and opens the window with scripts/open.mjs (the one place that defines the Chrome profile and arguments).
  * A missing build is built first (also when a server runs); a server that
- * answers /api/snapshot but not / is restarted with launchctl kickstart -k. Repo, Node, label, plist, port and log are baked in. Env: AI_MONITOR_DRY_OPEN=1 (exactly 1: open.mjs prints the
+ * answers /api/snapshot but not /, or runs another build (/api/health), is restarted with launchctl kickstart -k. Repo, Node, label, plist, port and log are baked in. Env: AI_MONITOR_DRY_OPEN=1 (exactly 1: open.mjs prints the
  * command instead of running it; failures go to stderr instead of a dialog).
  */
 export function launcherScript({ repoDir, nodePath, label, plistPath, port, logFile }) {
@@ -151,6 +151,14 @@ wait_for_page() {
   page_ok
 }
 
+# The id of the build on disk, the same number the server reports (its readBuildId): mtime of main.js in seconds.
+build_ok() {
+  local body
+  body=$(curl -s --max-time "$PAGE_TIMEOUT_S" "http://127.0.0.1:$PORT/api/health" || true)
+  local want="\\"build\\":\\"$BUILD_ID\\""
+  [[ "$body" == *"$want"* ]]
+}
+
 cd "$REPO"
 mkdir -p "$(dirname "$LOG_FILE")"
 
@@ -159,13 +167,23 @@ if [[ ! -f dist/server/main.js || ! -f dist/web/index.html ]]; then
   echo "$(date '+%Y-%m-%d %H:%M:%S') ai-monitor: dist is incomplete; the app runs npm run build" >> "$LOG_FILE"
   npm run build >> "$LOG_FILE" 2>&1 || fail "npm run build misslyckades. Se $LOG_FILE"
 fi
+BUILD_ID="$(stat -f %m dist/server/main.js)" || fail "Kunde inte läsa dist/server/main.js. Se $LOG_FILE"
 
 if server_up; then
+  # Which code runs there? The files under dist/web are read per request, so a rebuild changes them under a server that
+  # still runs the old code (an old server sends no alive events, and the new page would go offline). The server
+  # reports the mtime (seconds) of its own dist/server/main.js at /api/health; npm run build always rewrites that file.
+  WHY=""
   if ! page_ok; then
-    # Running but broken (for example every filesystem call hangs after a sleep): ask launchd to restart it.
-    echo "$(date '+%Y-%m-%d %H:%M:%S') ai-monitor: the server on port $PORT answers but / does not; the app asks launchd to restart $LABEL (launchctl kickstart -k)" >> "$LOG_FILE"
-    launchctl kickstart -k "gui/$UID/$LABEL" 2>> "$LOG_FILE" || fail "Servern på port $PORT svarar men visar ingen sida, och launchd ($LABEL) kunde inte starta om den. Se $LOG_FILE"
-    wait_for_page || fail "Servern på port $PORT svarar men visar ingen sida (väntade i upp till 15 s efter omstart). Se $LOG_FILE"
+    WHY="answers but / does not"
+  elif ! build_ok; then
+    WHY="runs another build than dist/server/main.js ($BUILD_ID) or has no /api/health"
+  fi
+  if [[ -n "$WHY" ]]; then
+    # Running but broken or outdated (for example every filesystem call hangs after a sleep): ask launchd to restart it.
+    echo "$(date '+%Y-%m-%d %H:%M:%S') ai-monitor: the server on port $PORT $WHY; the app asks launchd to restart $LABEL (launchctl kickstart -k)" >> "$LOG_FILE"
+    launchctl kickstart -k "gui/$UID/$LABEL" 2>> "$LOG_FILE" || fail "Servern på port $PORT behövde startas om men launchd ($LABEL) kunde inte göra det. Se $LOG_FILE"
+    wait_for_page || fail "Servern på port $PORT visar ingen sida efter omstarten (väntade i upp till 15 s). Se $LOG_FILE"
   fi
 else
   [[ -f "$PLIST" ]] || fail "LaunchAgent-filen $PLIST saknas – kör "'\`npm run install-app\`'" igen. Logg: $LOG_FILE"

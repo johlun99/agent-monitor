@@ -85,6 +85,11 @@ the server notices and restarts itself:
   running: files are read per request), and if the server answers `/api/snapshot` but not `GET /` within 2 s it runs
   `launchctl kickstart -k` and waits up to 15 s for the page before it opens the window. If that fails it shows an alert
   with the log path.
+- **Rebuilding while the server runs.** The server reads `dist/web` per request, so a rebuild swaps the page under a
+  server that still runs the old code (an old server sends no `alive` events, so the new page would go offline). The
+  server therefore reports a build id at `GET /api/health` (`{"build":"<seconds>","polledAt":<ms>}`: the mtime of its own
+  `dist/server/main.js`, which every `npm run build` rewrites). At the next app start the launcher compares it with the
+  file on disk and restarts a server that is missing `/api/health` or reports another build.
 
 ## In the window
 
