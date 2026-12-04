@@ -173,4 +173,35 @@ describe('snapshot hub', () => {
     expect(source.calls).toBe(4);
     hub.stop();
   });
+
+  it('lastPollAt starts at creation, advances on success and on a throwing source, and ignores an unchanged list', async () => {
+    let t = 1000;
+    const source = fakeSource();
+    const hub = createSnapshotHub({ source, now: () => t });
+    expect(hub.lastPollAt()).toBe(1000);
+    t = 2000;
+    hub.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hub.lastPollAt()).toBe(2000);
+    t = 3000;
+    await vi.advanceTimersByTimeAsync(1000); // same agents: snapshot.at stays, the poll still finished
+    expect(hub.lastPollAt()).toBe(3000);
+    expect(hub.current().at).toBe(2000);
+    source.fail = true;
+    t = 4000;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(hub.lastPollAt()).toBe(4000);
+    hub.stop();
+  });
+
+  it('lastPollAt does not advance while a poll never finishes', async () => {
+    let t = 1000;
+    const source = { id: 'stuck', snapshot: () => new Promise<Agent[]>(() => {}), watchPaths: () => [] };
+    const hub = createSnapshotHub({ source, now: () => t });
+    hub.start();
+    t = 9000;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(hub.lastPollAt()).toBe(1000);
+    hub.stop();
+  });
 });

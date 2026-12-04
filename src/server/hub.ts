@@ -15,6 +15,8 @@ export function createSnapshotHub(o: SnapshotHubOptions) {
   const debounceMs = o.debounceMs ?? 150;
   const now = o.now ?? Date.now;
   let snapshot: Snapshot = { at: now(), agents: [] };
+  /** When the most recent poll finished, success or failure. Unlike `snapshot.at` (which moves only when the agent list changes) this is liveness. */
+  let polledAt = now();
   /** The first poll attempt has finished (succeeded or thrown): until then `snapshot` is a placeholder, not "0 agents". */
   let isReady = false;
   let lastKey: string | undefined;
@@ -48,6 +50,7 @@ export function createSnapshotHub(o: SnapshotHubOptions) {
       }
     } finally {
       polling = false;
+      polledAt = now();
     }
     if (!next) return;
     snapshot = next;
@@ -95,6 +98,9 @@ export function createSnapshotHub(o: SnapshotHubOptions) {
     },
     current(): Snapshot {
       return snapshot;
+    },
+    lastPollAt(): number {
+      return polledAt;
     },
     ready(): boolean {
       return isReady;

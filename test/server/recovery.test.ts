@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from 'vitest';
+import { countResources, createStallHandler, logLine } from '../../src/server/recovery.js';
+
+describe('logLine', () => {
+  it('is `<ISO time> ai-monitor: <text>`', () => {
+    expect(logLine('hej', new Date('2026-12-04T08:54:01.234Z'))).toBe('2026-12-04T08:54:01.234Z ai-monitor: hej');
+  });
+});
+
+describe('countResources', () => {
+  it('aggregates names as counts, most frequent first', () => {
+    expect(countResources(['FSReqPromise', 'TCPServerWrap', 'FSReqPromise', 'FSReqPromise'])).toBe('FSReqPromise×3 TCPServerWrap×1');
+    expect(countResources([])).toBe('inga');
+  });
+});
+
+describe('stall handler', () => {
+  const make = (env: Record<string, string | undefined>, spawn: ReturnType<typeof vi.fn>) => {
+    const lines: string[] = [];
+    const exit = vi.fn();
+    const onStall = createStallHandler({
+      env, uid: 501, log: (t) => lines.push(t), resources: () => ['FSReqPromise', 'FSReqPromise', 'TCPServerWrap'],
+      spawn: spawn as never, exit: exit as never,
+    });
+    return { onStall, lines, exit };
+  };
+
+  it('logs one line with the resource counts, then kickstarts -k the job with spawnSync and a 10 s timeout, without exiting itself', () => {
+    const spawn = vi.fn(() => ({ status: 0, error: undefined }));
+    const { onStall, lines, exit } = make({ AI_MONITOR_LAUNCHD_LABEL: 'local.ai-monitor.test-x' }, spawn);
+    onStall();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('watchdog');
+    expect(lines[0]).toContain('FSReqPromise×2 TCPServerWrap×1');
+    expect(spawn).toHaveBeenCalledWith('launchctl', ['kickstart', '-k', 'gui/501/local.ai-monitor.test-x'], expect.objectContaining({ timeout: 10_000 }));
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('exits 1 and says why when the label is not set (no launchctl call)', () => {
+    const spawn = vi.fn();
+    const { onStall, lines, exit } = make({}, spawn);
+    onStall();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(lines.join('\n')).toContain('AI_MONITOR_LAUNCHD_LABEL');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('exits 1 and logs the reason when kickstart fails or times out', () => {
+    for (const result of [{ status: 113, stderr: 'Could not find service' }, { status: null, error: new Error('spawnSync launchctl ETIMEDOUT') }]) {
+      const { onStall, lines, exit } = make({ AI_MONITOR_LAUNCHD_LABEL: 'local.ai-monitor.test-x' }, vi.fn(() => result));
+      onStall();
+      expect(lines.length).toBeGreaterThan(1);
+      expect(lines.at(-1)).toMatch(/Could not find service|ETIMEDOUT/);
+      expect(exit).toHaveBeenCalledWith(1);
+    }
+  });
+});

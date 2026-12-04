@@ -20,7 +20,10 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const HEARTBEAT_MS = 15_000;
+/** How often /events says `alive`, with the time of the hub's latest finished poll: the client's proof that data is live. */
+export const ALIVE_MS = 5000;
+
+const NOT_BUILT = 'Webbappen är inte byggd – kör npm run build';
 
 export function createHttpServer(o: { hub: SnapshotHub; staticDir: string }): Server {
   const root = resolve(o.staticDir);
@@ -59,11 +62,13 @@ export function createHttpServer(o: { hub: SnapshotHub; staticDir: string }): Se
         'Cache-Control': 'no-store',
         Connection: 'keep-alive',
       });
+      const alive = () => res.write(formatSseEvent('alive', { polledAt: o.hub.lastPollAt() }));
       // Not ready yet: the first poll's snapshot reaches this client through the subscription.
       if (o.hub.ready()) res.write(formatSseEvent('snapshot', o.hub.current()));
       else res.flushHeaders();
+      alive();
       const unsubscribe = o.hub.subscribe((s) => res.write(formatSseEvent('snapshot', s)));
-      const beat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
+      const beat = setInterval(alive, ALIVE_MS);
       const cleanup = () => {
         clearInterval(beat);
         unsubscribe();
@@ -93,6 +98,7 @@ async function serveStatic(
   }
   if (decoded.includes('\0')) return void notFound();
   if (decoded.endsWith('/')) decoded += 'index.html';
+  const isIndex = decoded === '/index.html';
   const file = resolve(root, '.' + decoded);
   if (!file.startsWith(root + sep)) return void notFound();
   try {
@@ -104,7 +110,12 @@ async function serveStatic(
     });
     if (head) return void res.end();
     pipeline(createReadStream(file), res, () => {});
-  } catch {
+  } catch (e) {
+    // A missing build must not look like a missing page: say what to do.
+    if (isIndex && (e as NodeJS.ErrnoException).code === 'ENOENT') {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end(head ? undefined : NOT_BUILT);
+      return;
+    }
     notFound();
   }
 }

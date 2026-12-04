@@ -4,18 +4,21 @@ import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createHttpServer } from '../../src/server/http.js';
+import { ALIVE_MS, createHttpServer } from '../../src/server/http.js';
 import { createSnapshotHub } from '../../src/server/hub.js';
 import type { Snapshot } from '../../src/shared/model.js';
 
 function fakeHub() {
   let snap: Snapshot = { at: 1, agents: [] };
   let isReady = true;
+  let polledAt = 5000;
   const ls = new Set<(s: Snapshot) => void>();
   return {
     start() {}, stop() {},
     current: () => snap,
     ready: () => isReady,
+    lastPollAt: () => polledAt,
+    setPolledAt(v: number) { polledAt = v; },
     setReady(v: boolean) { isReady = v; },
     subscribe(l: (s: Snapshot) => void) { ls.add(l); return () => void ls.delete(l); },
     count: () => ls.size,
@@ -77,7 +80,7 @@ describe('http server', () => {
     expect((await fetch(`${base}/api/snapshot`)).status).toBe(200);
   });
 
-  it('holds back the first /events snapshot until the hub is ready', async () => {
+  it('holds back the first /events snapshot until the hub is ready (only `alive` is sent meanwhile)', async () => {
     hub.setReady(false);
     const ac = new AbortController();
     const res = await fetch(`${base}/events`, { signal: ac.signal });
@@ -86,13 +89,20 @@ describe('http server', () => {
     const dec = new TextDecoder();
     await vi.waitFor(() => expect(hub.count()).toBe(1));
     let buf = '';
-    const first = reader.read().then(({ value }) => { buf += dec.decode(value); });
+    const until = async (re: RegExp) => {
+      while (!re.test(buf)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value);
+      }
+    };
+    await until(/event: alive/);
     await new Promise((r) => setTimeout(r, 50));
-    expect(buf).toBe('');
+    expect(buf).toBe('event: alive\ndata: {"polledAt":5000}\n\n');
     hub.setReady(true);
     hub.push({ at: 7, agents: [] });
-    await first;
-    expect(buf).toBe('event: snapshot\ndata: {"at":7,"agents":[]}\n\n');
+    await until(/event: snapshot/);
+    expect(buf).toBe('event: alive\ndata: {"polledAt":5000}\n\nevent: snapshot\ndata: {"at":7,"agents":[]}\n\n');
     ac.abort();
   });
 
@@ -124,23 +134,63 @@ describe('http server', () => {
     ac.abort();
   });
 
-  it('sends a heartbeat ping every 15 s and stops on disconnect', async () => {
+  it('sends `alive` with the hub\'s lastPollAt right after the initial snapshot', async () => {
+    const ac = new AbortController();
+    const res = await fetch(`${base}/events`, { signal: ac.signal });
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (!buf.includes('event: alive')) buf += dec.decode((await reader.read()).value);
+    expect(buf).toBe('event: snapshot\ndata: {"at":1,"agents":[]}\n\nevent: alive\ndata: {"polledAt":5000}\n\n');
+    ac.abort();
+  });
+
+  it('sends `alive` every 5 s with the current lastPollAt, never a `: ping`, and stops on disconnect', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       const ac = new AbortController();
       const res = await fetch(`${base}/events`, { signal: ac.signal });
       const reader = res.body!.getReader();
       const dec = new TextDecoder();
-      await reader.read(); // initial snapshot
+      let first = '';
+      while (!first.includes('event: alive')) first += dec.decode((await reader.read()).value);
       expect(vi.getTimerCount()).toBe(1);
-      vi.advanceTimersByTime(15_000);
-      const { value } = await reader.read();
-      expect(dec.decode(value)).toBe(': ping\n\n');
+      hub.setPolledAt(9000);
+      vi.advanceTimersByTime(ALIVE_MS);
+      expect(dec.decode((await reader.read()).value)).toBe('event: alive\ndata: {"polledAt":9000}\n\n');
+      hub.setPolledAt(9500);
+      vi.advanceTimersByTime(ALIVE_MS);
+      expect(dec.decode((await reader.read()).value)).toBe('event: alive\ndata: {"polledAt":9500}\n\n');
       ac.abort();
       await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('answers / with 503 and the Swedish text when index.html does not exist', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'aim-empty-'));
+    const srv = createHttpServer({ hub, staticDir: join(empty, 'web') });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const b = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      for (const path of ['/', '/index.html']) {
+        const res = await fetch(`${b}${path}`);
+        expect(res.status, path).toBe(503);
+        expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+        expect(await res.text()).toBe('Webbappen är inte byggd – kör npm run build');
+      }
+      expect((await fetch(`${b}/missing.js`)).status).toBe(404);
+      expect((await fetch(`${b}/assets/`)).status).toBe(404);
+    } finally {
+      srv.closeAllConnections();
+      await new Promise((r) => srv.close(r));
+    }
+  });
+
+  it('answers a missing file with 404 and an existing one with 200', async () => {
+    expect((await fetch(`${base}/missing.js`)).status).toBe(404);
+    expect((await fetch(`${base}/index.html`)).status).toBe(200);
   });
 
   it('rejects traversal', async () => {
@@ -208,7 +258,7 @@ describe('http server', () => {
       const ac = new AbortController();
       const ev = await fetch(`${b}/events`, { signal: ac.signal });
       const { value } = await ev.body!.getReader().read();
-      expect(new TextDecoder().decode(value)).toMatch(/^event: snapshot\ndata: \{"at":\d+,"agents":\[\]\}\n\n$/);
+      expect(new TextDecoder().decode(value)).toMatch(/^event: snapshot\ndata: \{"at":\d+,"agents":\[\]\}\n\n/);
       ac.abort();
     } finally {
       hub2.stop();
