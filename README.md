@@ -63,6 +63,21 @@ for instance) the app loads it at its next start and writes a line about it to t
   dirs with a test label, makes the poll hang on a FIFO and requires launchd to give the server a new pid that answers.
 - `npm run make-icon` re-renders `assets/icon.svg` with Chrome headless into `assets/AppIcon.icns` (PNGs in `shots/icon/`).
 
+## Usage: statusraden
+
+`scripts/statusline.mjs` is a Claude Code `statusLine` command. On every refresh Claude Code sends the session JSON
+on stdin; the script picks out the 5 h and weekly rate limits, prints a short line (`⏱ 64 % ↻1h12m · v 18 %`) and
+saves the numbers for the usage view. It never throws, always exits 0 and uses only synchronous fs (Node 18 works).
+
+`npm run statusline` (under `nvm use 22`) prints the `statusLine` snippet for `~/.claude/settings.json` and a
+ready-to-paste `!` line that backs the file up to `~/Library/Application Support/ai-monitor/backup/` and adds the
+key. The script itself only reads that file; you run the line. If a `statusLine` already exists it warns instead.
+
+Data goes to `~/Library/Application Support/ai-monitor/usage/` (`AI_MONITOR_DATA_DIR` overrides it; never under
+`~/.claude`): `latest.json` and `samples.jsonl` (a row only when a percentage changes, pruned to 8 days).
+Nothing is sent anywhere. `AI_MONITOR_STATUSLINE_DEBUG_KEYS=1` also writes `stdin-keys.json`, the key paths of the
+input without values, to confirm the field names.
+
 ## Recovery: stall watchdog, health-checked launcher
 
 After a macOS sleep every filesystem call of the server once stopped completing while the network still worked: the

@@ -19,7 +19,8 @@
     "e2e-app": "bash scripts/e2e-app.sh",
     "e2e-watchdog": "bash scripts/e2e-watchdog.sh",
     "stop": "node scripts/stop.mjs",
-    "make-icon": "node scripts/make-icon.mjs"
+    "make-icon": "node scripts/make-icon.mjs",
+    "statusline": "node scripts/statusline-setup.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
