@@ -5,7 +5,8 @@
 # starts the job with `launchctl kickstart` and waits for GET / to answer 200. Then it creates a FIFO sessions/stall.json:
 # the poll's readFile blocks on it for ever, like the hung filesystem calls that were seen after a sleep. Within 60 s the
 # watchdog must log its line and ask launchd to restart the server: the pid changes and / answers 200 with the new pid.
-# The new server stalls on the FIFO again (expected); the script removes the FIFO before its final checks.
+# The new server's first poll blocks on the FIFO as well; the script unblocks it (writes to the FIFO), then removes the FIFO
+# and requires the new server to become ready and /api/health to report the build on disk.
 # Cleans up on every exit path (FIFO, bootout, temp plist, app and dirs).
 # Hard limits: the label must start with local.ai-monitor.test- (the real label is refused), port 4317 is refused,
 # nothing under ~/.claude is touched, no window opens (the app is never started, only its server job). Run under `nvm use 22`.
@@ -74,10 +75,24 @@ done
 echo "$(ts) +$((SECONDS - START)) s: pid now ${PID2:-unchanged}"
 check "pid changed within 60 s" "$([[ -n "$PID2" ]] && echo changed || echo unchanged)" changed
 check "/ answers 200 with the new pid ($PID1 -> ${PID2:-none})" "$([[ -n "$PID2" && "$(pid_of)" == "$PID2" ]] && page)" 200
-# the next stall of the new server is expected: take the FIFO away before the final checks
+# a clean restart: exactly one stall line so far, and launchd did the restart (not the exit(1) fallback after a failed kickstart)
+STALL_RE=' ai-monitor: watchdog: ingen pollning har blivit klar på över'
+check "exactly one watchdog stall line before the new pid appeared" "$(grep -c "$STALL_RE" "$LOG")" 1
+check "no 'kickstart -k misslyckades' in the log" "$(grep -c 'kickstart -k misslyckades' "$LOG")" 0
+# The new server's first poll blocks on the FIFO too, and a server that never polled is (rightly) not restarted again but
+# exits 1. So unblock every reader: open the FIFO for writing, over and over, until the new server is ready; then remove it.
+( while :; do : > "$FIFO" 2>/dev/null || break; sleep 0.05; done ) &
+FEED=$!
+for _ in $(seq 1 80); do [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "http://127.0.0.1:$PORT/api/snapshot")" == 200 ]] && break; sleep 0.25; done
+kill "$FEED" 2>/dev/null; wait "$FEED" 2>/dev/null
 rm -f "$FIFO"
+check "the new server becomes ready (/api/snapshot 200)" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$PORT/api/snapshot")" 200
+HEALTH="$(curl -s --max-time 2 "http://127.0.0.1:$PORT/api/health")"
+echo "/api/health: $HEALTH"
+check "/api/health reports the build on disk" "$HEALTH" "{\"build\":\"$(stat -f %m dist/server/main.js)\",\"polledAt\":$(sed -n 's/.*"polledAt":\([0-9]*\).*/\1/p' <<<"$HEALTH")}"
 sleep 3
-if grep -q ' ai-monitor: watchdog: ingen pollning har blivit klar' "$LOG"; then echo "ok:   the log has the watchdog line"; else echo "FAIL: the log has no watchdog line"; FAILED=1; fi
+check "the new server is still the same process (it did not give up or restart again)" "$(pid_of)" "$PID2"
+check "no 'startar inte om' line (the new server did poll)" "$(grep -c 'startar inte om' "$LOG")" 0
 echo "--- server log"; cat "$LOG"
 [[ "$FAILED" == 0 ]] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 exit "$FAILED"
