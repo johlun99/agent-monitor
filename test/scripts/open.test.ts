@@ -48,3 +48,34 @@ describe('npm run open', () => {
     expect(() => run(['--them=reef'])).toThrow();
   });
 });
+
+describe('npm run open on linux', () => {
+  const LHOME = '/home/x';
+  const lrun = (argv: string[], env: Record<string, string | undefined> = {}, which: (n: string) => string | undefined = (n) => (n === 'chromium' ? '/usr/bin/chromium' : undefined)) =>
+    openCommand({ argv, env, home: LHOME, cwd: '/home/x/r', platform: 'linux', which });
+
+  it('starts the browser directly, detached, with the same flags', () => {
+    const c = lrun(['--theme=reef']);
+    expect(c.command).toBe('/usr/bin/chromium');
+    expect(c.args[0]).toBe('--user-data-dir=/home/x/.local/share/ai-monitor/chrome-profile');
+    expect(c.args).toContain('--app=http://127.0.0.1:4317/?theme=reef');
+    expect(c.args).toHaveLength(5);
+    expect(c.detached).toBe(true);
+  });
+
+  it('AI_MONITOR_BROWSER wins over PATH', () => {
+    expect(lrun([], { AI_MONITOR_BROWSER: '/opt/b/brave' }).command).toBe('/opt/b/brave');
+  });
+
+  it('throws a hint about AI_MONITOR_BROWSER when no browser is found', () => {
+    expect(() => lrun([], {}, () => undefined)).toThrow(/AI_MONITOR_BROWSER/);
+  });
+
+  it('never puts the profile under ~/.claude', () => {
+    expect(() => lrun(['--profile-dir=/home/x/.claude/chrome'])).toThrow(/\.claude/);
+  });
+
+  it('macOS is not detached', () => {
+    expect(run([]).detached).toBe(false);
+  });
+});

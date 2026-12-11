@@ -1,7 +1,7 @@
 // The pure part of `npm run open`: which command to run and with which arguments (tested in test/scripts/open.test.ts).
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { appPaths } from './platform.mjs';
+import { appPaths, chromeBinary, realWhich } from './platform.mjs';
 
 /** Chrome's own profile for the monitor: extensions (e.g. Vimium) stay out and window placement is remembered apart. */
 export const defaultProfileDir = (home, platform = process.platform) => appPaths({ platform, env: {}, home }).profileDir;
@@ -12,11 +12,12 @@ const inside = (dir, parent) => {
 };
 
 /**
- * `npm run open [-- --theme=<id>] [--sim=<n>] [--profile-dir=<dir>]` → `open -na "Google Chrome" --args …`.
+ * `npm run open [-- --theme=<id>] [--sim=<n>] [--profile-dir=<dir>]` → `open -na "Google Chrome" --args …` on macOS,
+ * the Chromium-based browser itself (detached) on Linux.
  * `?theme=` is only added when --theme is given, so each screen's remembered theme is used otherwise.
  * Throws on unknown options and on a profile dir under ~/.claude (or CLAUDE_HOME).
  */
-export function openCommand({ argv, env, home, cwd, platform = process.platform }) {
+export function openCommand({ argv, env, home, cwd, platform = process.platform, which = realWhich }) {
   const { values } = parseArgs({
     args: argv,
     options: { theme: { type: 'string' }, sim: { type: 'string' }, 'profile-dir': { type: 'string' } },
@@ -35,15 +36,13 @@ export function openCommand({ argv, env, home, cwd, platform = process.platform 
     if (inside(profileDir, resolve(claude))) throw new Error(`the Chrome profile must not be under ${claude}: ${profileDir}`);
   }
 
-  return {
-    command: 'open',
-    args: [
-      '-na', 'Google Chrome', '--args',
-      `--user-data-dir=${profileDir}`,
-      `--app=${url}`,
-      '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-    ],
-    url,
-    profileDir,
-  };
+  const flags = [
+    `--user-data-dir=${profileDir}`,
+    `--app=${url}`,
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+  ];
+  if (platform === 'linux') {
+    return { command: chromeBinary({ platform, env, which }), args: flags, url, profileDir, detached: true };
+  }
+  return { command: 'open', args: ['-na', 'Google Chrome', '--args', ...flags], url, profileDir, detached: false };
 }

@@ -23,7 +23,8 @@ describe('darwin golden output', () => {
   it('statePaths', () => { expect(statePaths({ env: {}, home: '/Users/x', platform: 'darwin' })).toMatchSnapshot(); });
   it('defaultProfileDir', () => { expect(defaultProfileDir('/Users/x', 'darwin')).toMatchSnapshot(); });
   it('openCommand', () => {
-    expect(openCommand({ argv: ['--theme=reef', '--sim=5'], env: {}, home: '/Users/x', cwd: '/Users/x/r', platform: 'darwin' })).toMatchSnapshot();
+    const { command, args, url, profileDir } = openCommand({ argv: ['--theme=reef', '--sim=5'], env: {}, home: '/Users/x', cwd: '/Users/x/r', platform: 'darwin' });
+    expect({ command, args, url, profileDir }).toMatchSnapshot(); // the fields of the original snapshot
   });
   it('dataDir from scripts/statusline.mjs', () => { expect(scriptDataDir({}, '/Users/x', 'darwin')).toMatchSnapshot(); });
   it('dataDir from src/server/config.ts', () => { expect(serverDataDir({}, '/Users/x', 'darwin')).toMatchSnapshot(); });

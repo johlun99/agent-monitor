@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { appPaths, xdgDir } from '../../scripts/platform.mjs';
+import { BROWSERS, appPaths, chromeBinary, findBrowser, xdgDir } from '../../scripts/platform.mjs';
 import { dataDir as scriptDataDir } from '../../scripts/statusline.mjs';
 import { dataDir as serverDataDir } from '../../src/server/config.js';
 
@@ -77,5 +77,26 @@ describe('dataDir cross-check', () => {
     const env = { AI_MONITOR_DATA_DIR: '/home/x/.claude/u' };
     expect(() => scriptDataDir(env, '/home/x', 'linux')).toThrow();
     expect(() => serverDataDir(env, '/home/x', 'linux')).toThrow();
+  });
+});
+
+describe('browser lookup', () => {
+  const only = (...names: string[]) => (n: string) => (names.includes(n) ? `/usr/bin/${n}` : undefined);
+
+  it('findBrowser follows the BROWSERS order', () => {
+    expect(findBrowser({ env: {}, which: only('brave', 'google-chrome') })).toBe('/usr/bin/google-chrome');
+    expect(findBrowser({ env: {}, which: only(...BROWSERS) })).toBe('/usr/bin/chromium');
+    expect(findBrowser({ env: {}, which: only() })).toBeUndefined();
+  });
+
+  it('AI_MONITOR_BROWSER: absolute as is, relative via which', () => {
+    expect(findBrowser({ env: { AI_MONITOR_BROWSER: '/opt/b/brave' }, which: only() })).toBe('/opt/b/brave');
+    expect(findBrowser({ env: { AI_MONITOR_BROWSER: 'brave' }, which: only('brave') })).toBe('/usr/bin/brave');
+  });
+
+  it('chromeBinary: darwin gives Chrome without calling which; linux throws when nothing is found', () => {
+    const which = () => { throw new Error('which must not be called'); };
+    expect(chromeBinary({ platform: 'darwin', env: {}, which })).toBe('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+    expect(() => chromeBinary({ platform: 'linux', env: {}, which: only() })).toThrow(/tried chromium, google-chrome-stable, google-chrome, brave\); set AI_MONITOR_BROWSER/);
   });
 });

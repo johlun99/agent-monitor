@@ -15,9 +15,10 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromeBinary, realWhich } from './platform.mjs';
 import { parseArgs } from 'node:util';
 
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = chromeBinary({ platform: process.platform, env: process.env, which: realWhich });
 const SETTLE_MS = 3000;
 // Same order as src/web/themes/ids.ts (THEME_ORDER).
 const THEMES = ['deepsea', 'terminal', 'constellation', 'reef'];

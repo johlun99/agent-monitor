@@ -15,8 +15,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromeBinary, realWhich } from './platform.mjs';
 
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = chromeBinary({ platform: process.platform, env: process.env, which: realWhich });
 const SETTLE_MS = 3000;
 const URLS = [
   '/?theme=terminal',

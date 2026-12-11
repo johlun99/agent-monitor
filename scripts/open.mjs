@@ -20,4 +20,5 @@ if (process.env.AI_MONITOR_DRY_OPEN === '1') {
   process.exit(0);
 }
 await mkdir(cmd.profileDir, { recursive: true });
-spawn(cmd.command, cmd.args, { stdio: 'inherit' });
+if (cmd.detached) spawn(cmd.command, cmd.args, { detached: true, stdio: 'ignore' }).unref();
+else spawn(cmd.command, cmd.args, { stdio: 'inherit' });

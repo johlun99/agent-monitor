@@ -5,4 +5,5 @@ export declare function openCommand(o: {
   home: string;
   cwd: string;
   platform?: NodeJS.Platform;
-}): { command: 'open'; args: string[]; url: string; profileDir: string };
+  which?: (name: string) => string | undefined;
+}): { command: string; args: string[]; url: string; profileDir: string; detached: boolean };
