@@ -12,6 +12,8 @@ import {
 } from '../../scripts/app-bundle.mjs';
 import { planStop, statePaths, jobState, jobTarget } from '../../scripts/app-state.mjs';
 
+const onMac = process.platform === 'darwin';
+
 const REPO = resolve(import.meta.dirname, '../..');
 const NODE = '/Users/x/.nvm/versions/node/v22.1.0/bin/node';
 const LABEL = 'local.ai-monitor.test-unit';
@@ -273,6 +275,7 @@ describe('LaunchAgent plist', () => {
   };
 
   it('has the keys and values from the brief, RunAtLoad false and no KeepAlive', () => {
+    if (!onMac) return; // needs plutil
     const xml = launchAgentPlist(opts);
     expect(toJson(xml)).toEqual({
       Label: LABEL,
@@ -301,6 +304,7 @@ describe('LaunchAgent plist', () => {
   });
 
   it('escapes paths with &, <, > and spaces and å', () => {
+    if (!onMac) return; // needs plutil
     const weird = '/Users/x/A & B <c> å/Library/Logs/s.log';
     const xml = launchAgentPlist({ ...opts, repoDir: '/Users/x/R&D <x> å', logFile: weird, wrapperPath: '/Apps/A&B <i> å.app/ai-monitor-server' });
     expect(xml).toContain('A &amp; B &lt;c&gt; å');
@@ -311,6 +315,7 @@ describe('LaunchAgent plist', () => {
   });
 
   it('can carry CLAUDE_HOME for a test install, and nothing else but PORT', () => {
+    if (!onMac) return; // needs plutil
     const json = toJson(launchAgentPlist({ ...opts, claudeHome: '/tmp/ch' }));
     expect(json.EnvironmentVariables).toEqual({ PORT: '4317', AI_MONITOR_LAUNCHD_LABEL: LABEL, CLAUDE_HOME: '/tmp/ch' });
   });
@@ -476,6 +481,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(wrapper).toContain(shellQuote(REPO));
     expect(wrapper).toContain('exec "$NODE" dist/server/main.js');
 
+    if (!onMac) return; // the rest needs plutil
     const lint = spawnSync('plutil', ['-lint', o.plist], { encoding: 'utf8' });
     expect(lint.status, lint.stdout + lint.stderr).toBe(0);
     const plist = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', o.plist], { encoding: 'utf8' }).stdout);
@@ -528,11 +534,12 @@ describe('installBundle and uninstallBundle', () => {
     const o = await setup();
     const app = await installBundle({ ...opts(o), port: 52111, claudeHome: '/tmp/ch' });
     expect(await readFile(join(app, 'Contents/MacOS/ai-monitor'), 'utf8')).toMatch(/^PORT=52111$/m);
+    if (!onMac) return; // the rest needs plutil
     const plist = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', o.plist], { encoding: 'utf8' }).stdout);
     expect(plist.EnvironmentVariables).toEqual({ PORT: '52111', AI_MONITOR_LAUNCHD_LABEL: LABEL, CLAUDE_HOME: '/tmp/ch' });
   });
 
-  it('the installed launcher leaves a running server alone, runs no launchctl and opens the window as a dry run', async () => {
+  it.runIf(onMac)('the installed launcher leaves a running server alone, runs no launchctl and opens the window as a dry run', async () => {
     const o = await setup();
     const port = await listen();
     const app = await installBundle({ ...opts(o), port });
@@ -545,7 +552,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(print.status).not.toBe(0);
   });
 
-  it('a server whose / never answers (but /api/snapshot does) is restarted: the launcher calls `launchctl kickstart -k gui/<uid>/<label>` and waits for the page', async () => {
+  it.runIf(onMac)('a server whose / never answers (but /api/snapshot does) is restarted: the launcher calls `launchctl kickstart -k gui/<uid>/<label>` and waits for the page', async () => {
     const o = await setup();
     const port = await listenBroken();
     const app = await installBundle({ ...opts(o), port });
@@ -563,7 +570,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(out.stdout).toContain(`--app=http://127.0.0.1:${port}/`);
   }, 30_000);
 
-  it('a server that is still broken after the kickstart makes the launcher alert with the log path (dry run: stderr) and exit 1', async () => {
+  it.runIf(onMac)('a server that is still broken after the kickstart makes the launcher alert with the log path (dry run: stderr) and exit 1', async () => {
     const o = await setup();
     const port = await listenBroken();
     const app = await installBundle({ ...opts(o), port });
@@ -577,7 +584,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(await fake.calls()).toEqual([`kickstart -k gui/${process.getuid!()}/${LABEL}`]);
   }, 40_000);
 
-  it('does not kickstart a healthy server', async () => {
+  it.runIf(onMac)('does not kickstart a healthy server', async () => {
     const o = await setup();
     const port = await listen();
     const app = await installBundle({ ...opts(o), port });
@@ -587,7 +594,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(await fake.calls()).toEqual([]);
   });
 
-  it('a server without /api/health (an old one) or of another build is restarted with `kickstart -k`, logged, before the window opens', async () => {
+  it.runIf(onMac)('a server without /api/health (an old one) or of another build is restarted with `kickstart -k`, logged, before the window opens', async () => {
     for (const health of ['none', 'other'] as const) {
       const o = await setup();
       const port = await listen(REPO, health);
@@ -602,7 +609,7 @@ describe('installBundle and uninstallBundle', () => {
     }
   }, 30_000);
 
-  it('a server that reports the matching build is left alone (no launchctl call)', async () => {
+  it.runIf(onMac)('a server that reports the matching build is left alone (no launchctl call)', async () => {
     const o = await setup();
     const port = await listen(REPO, 'match');
     const app = await installBundle({ ...opts(o), port });
@@ -612,7 +619,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(await fake.calls()).toEqual([]);
   });
 
-  it('builds a missing dist even when a server is up (npm run build, output in the log)', async () => {
+  it.runIf(onMac)('builds a missing dist even when a server is up (npm run build, output in the log)', async () => {
     const o = await setup();
     const repo = await tmp();
     const port = await listen(repo);   // reports the build id of this repo's dist/server/main.js, which the fake build creates
@@ -626,7 +633,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(await readFile(o.logFile, 'utf8')).toContain('fake-build-ran');
   });
 
-  it('the launcher ignores a PORT in its environment: the baked port is the one launchd uses', async () => {
+  it.runIf(onMac)('the launcher ignores a PORT in its environment: the baked port is the one launchd uses', async () => {
     const o = await setup();
     const port = await listen();
     const app = await installBundle({ ...opts(o), port });
@@ -635,7 +642,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(out.stdout).toContain(`--app=http://127.0.0.1:${port}/`);
   });
 
-  it('falls back to another Node 22 when the baked path is gone', async () => {
+  it.runIf(onMac)('falls back to another Node 22 when the baked path is gone', async () => {
     const o = await setup();
     const port = await listen();
     const app = await installBundle({ ...opts(o), port, nodePath: '/nonexistent/v22.0.0/bin/node' });
@@ -662,7 +669,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(noRepo.stderr).toContain('npm run install-app');
   });
 
-  it('alerts to reinstall when the LaunchAgent plist is missing and no server answers (nothing is started)', async () => {
+  it.runIf(onMac)('alerts to reinstall when the LaunchAgent plist is missing and no server answers (nothing is started)', async () => {
     const o = await setup();
     const repo = await tmp();
     await mkdir(join(repo, 'dist/server'), { recursive: true });
@@ -680,7 +687,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(r.stderr).toContain('npm run install-app');
   });
 
-  it('bakes a spaced, non-ASCII repo path decoded (not percent-encoded), and the launcher can use it', async () => {
+  it.runIf(onMac)('bakes a spaced, non-ASCII repo path decoded (not percent-encoded), and the launcher can use it', async () => {
     const parent = await tmp();
     const repo = join(parent, 'my rëpo å');
     await mkdir(repo);
@@ -828,7 +835,7 @@ describe('installBundle and uninstallBundle', () => {
     expect((await stat(join(app, 'Contents/Info.plist'))).isFile()).toBe(true);
   });
 
-  it('npm run install-app and uninstall-app work end to end in temp dirs with a test label (nothing real is touched)', async () => {
+  it.runIf(onMac)('npm run install-app and uninstall-app work end to end in temp dirs with a test label (nothing real is touched)', async () => {
     const dest = await tmp();
     const launchAgentsDir = await tmp();
     const stateDir = await tmp();
