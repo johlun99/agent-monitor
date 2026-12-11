@@ -67,4 +67,52 @@ describe('stall handler', () => {
       expect(exit).toHaveBeenCalledWith(1);
     }
   });
+
+  it('asks systemd --user to restart the unit with --no-block (so the process does not wait for systemd to stop it) and does not exit itself', () => {
+    const spawn = vi.fn(() => ({ status: 0, error: undefined }));
+    const { onStall, exit } = make({ AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, spawn);
+    onStall();
+    expect(spawn).toHaveBeenCalledWith(
+      'systemctl',
+      ['--user', '--no-block', 'restart', 'local.ai-monitor.test-x.service'],
+      expect.objectContaining({ timeout: 10_000 }),
+    );
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('uses launchctl, not systemctl, when both the label and the unit are set', () => {
+    const spawn = vi.fn(() => ({ status: 0, error: undefined }));
+    const { onStall } = make({ AI_MONITOR_LAUNCHD_LABEL: 'local.ai-monitor.test-x', AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, spawn);
+    onStall();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledWith('launchctl', expect.anything(), expect.anything());
+    expect(spawn).not.toHaveBeenCalledWith('systemctl', expect.anything(), expect.anything());
+  });
+
+  it('exits 1 and logs the reason when systemctl fails or times out', () => {
+    for (const result of [{ status: 1, stderr: 'Failed to restart local.ai-monitor.test-x.service' }, { status: null, error: new Error('spawnSync systemctl ETIMEDOUT') }]) {
+      const { onStall, lines, exit } = make({ AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, vi.fn(() => result));
+      onStall();
+      expect(lines.length).toBeGreaterThan(1);
+      expect(lines.at(-1)).toMatch(/Failed to restart|ETIMEDOUT/);
+      expect(exit).toHaveBeenCalledWith(1);
+    }
+  });
+
+  it('exits 1 with the Swedish reason when neither the label nor the unit is set (no spawn)', () => {
+    const spawn = vi.fn();
+    const { onStall, lines, exit } = make({}, spawn);
+    onStall();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(lines.at(-1)).toBe('watchdog: varken AI_MONITOR_LAUNCHD_LABEL eller AI_MONITOR_SYSTEMD_UNIT är satt, kan inte be om omstart. Avslutar (status 1).');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('does not ask systemd for a restart before the first completed poll, even with a unit set', () => {
+    const spawn = vi.fn();
+    const { onStall, exit } = make({ AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, spawn, false);
+    onStall();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
+  });
 });
