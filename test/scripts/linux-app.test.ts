@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { serverWrapperScript, shellQuote } from '../../scripts/app-bundle.mjs';
 import {
-  DESKTOP_FILE, OWNER_MARK, desktopEntry, desktopExecQuote, linuxLauncherScript, systemdQuote, systemdUnit, unitName,
+  DESKTOP_FILE, OWNER_MARK, desktopEntry, desktopExecQuote, linuxLauncherScript, systemdExecQuote, systemdQuote, systemdUnit,
+  unitName,
 } from '../../scripts/linux-app.mjs';
 
 const onLinux = process.platform === 'linux';
@@ -19,14 +20,16 @@ const LAUNCHER_OPTS = {
   repoDir: '/home/x/my repo', nodePath: '/home/x/.local/share/mise/installs/node/22.1.0/bin/node', label: LABEL,
   unitPath: `/home/x/.config/systemd/user/${LABEL}.service`, port: 4317, logFile: '/home/x/.local/state/ai-monitor/server.log',
 };
-// every character the quoting must survive, except "$" (systemd expands it in ExecStart; see the report) and newlines
-const WEIRD = '/home/x/we"ird \\ 100% \'q\' `b` å;é/ai-monitor-server';
+// every character the quoting must survive (not newlines), with $ in the forms systemd expands in ExecStart
+const WEIRD = '/home/x/my "repo" 100% $HOME ${USER} $$ \\å \'q\' `b`;é/ai-monitor-server';
+// the plan's odd repo path
+const ODD_REPO = '/home/x/my "repo" 100% $HOME\\å';
 
 /** The value of `key=` in a generated file (first match). */
 const valueOf = (text: string, key: string) => text.split('\n').find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1);
 
-/** Decodes one systemd double-quoted word: `\x` → x, `%%` → %. */
-const decodeSystemdWord = (word: string) => {
+/** Decodes one systemd double-quoted word: `\x` → x, `%%` → %, and in ExecStart (`exec`) `$$` → $. */
+const decodeSystemdWord = (word: string, { exec = false } = {}) => {
   expect(word.startsWith('"') && word.endsWith('"')).toBe(true);
   let out = '';
   const body = word.slice(1, -1);
@@ -34,6 +37,7 @@ const decodeSystemdWord = (word: string) => {
     const c = body[i];
     if (c === '\\') out += body[++i];
     else if (c === '%') { expect(body[++i]).toBe('%'); out += '%'; }
+    else if (c === '$' && exec) { expect(body[++i]).toBe('$'); out += '$'; }
     else { expect(c).not.toBe('"'); out += c; }
   }
   return out;
@@ -67,6 +71,8 @@ describe('names', () => {
 
   it('quotes for systemd and for a .desktop Exec', () => {
     expect(systemdQuote('a\\b"c%d')).toBe('"a\\\\b\\"c%%d"');
+    expect(systemdQuote('a$b${C}$$')).toBe('"a$b${C}$$"');
+    expect(systemdExecQuote('a\\b"c%d$e${F}$$')).toBe('"a\\\\b\\"c%%d$$e$${F}$$$$"');
     expect(desktopExecQuote('a"b`c$d\\e%f')).toBe('"a\\\\"b\\\\`c\\\\$d\\\\\\\\e%%f"');
   });
 });
@@ -108,7 +114,11 @@ describe('systemd unit', () => {
   it('review focus 1: a wrapper path with odd characters decodes back exactly, in the unit and in the desktop entry', () => {
     const exec = valueOf(systemdUnit({ label: LABEL, wrapperPath: WEIRD, port: 4317 }), 'ExecStart')!;
     expect(exec.startsWith('/bin/bash ')).toBe(true);
-    expect(decodeSystemdWord(exec.slice('/bin/bash '.length))).toBe(WEIRD);
+    expect(decodeSystemdWord(exec.slice('/bin/bash '.length), { exec: true })).toBe(WEIRD);
+    // Environment= gives $ no meaning: there it stays literal (no $$)
+    const env = systemdUnit({ label: LABEL, wrapperPath: WEIRD, port: 4317, claudeHome: WEIRD }).split('\n').find((l) => l.startsWith('Environment="CLAUDE_HOME='))!;
+    expect(env).not.toContain('$$$$');
+    expect(decodeSystemdWord(env.slice('Environment='.length))).toBe(`CLAUDE_HOME=${WEIRD}`);
     const desktopExec = valueOf(desktopEntry({ launcherPath: WEIRD, iconPath: '/home/x/icon.png' }), 'Exec')!;
     expect(desktopExec.startsWith('/bin/bash ')).toBe(true);
     expect(decodeDesktopArg(desktopExec.slice('/bin/bash '.length))).toBe(WEIRD);
@@ -120,7 +130,7 @@ describe('systemd unit', () => {
   it.runIf(verifyOk)('passes `systemd-analyze verify --user`, also with an odd wrapper path', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ai-monitor-linux-unit-'));
     try {
-      for (const sub of ['plain', 'we"ird \\ 100% å']) {
+      for (const sub of ['plain', 'my "repo" 100% $HOME ${USER} $$ \\å']) {
         const wrapperPath = join(dir, sub, 'ai-monitor-server');
         await mkdir(dirname(wrapperPath), { recursive: true });
         await writeFile(wrapperPath, serverWrapperScript({ repoDir: REPO, nodePath: process.execPath, mise: true, logFile: join(dir, 'server.log') }), { mode: 0o755 });
@@ -173,6 +183,18 @@ describe('linux launcher script', () => {
   it('passes bash -n', () => {
     const r = spawnSync('bash', ['-n'], { input: script, encoding: 'utf8' });
     expect(r.status, r.stderr).toBe(0);
+  });
+
+  it('launcher and wrapper with the odd repo path pass bash -n, and bash reads the baked path back exactly', () => {
+    const launcher = linuxLauncherScript({ ...LAUNCHER_OPTS, repoDir: ODD_REPO });
+    const wrapper = serverWrapperScript({ repoDir: ODD_REPO, nodePath: LAUNCHER_OPTS.nodePath, mise: true, logFile: `${ODD_REPO}/server.log` });
+    for (const [name, text] of [['launcher', launcher], ['wrapper', wrapper]]) {
+      const r = spawnSync('bash', ['-n'], { input: text, encoding: 'utf8' });
+      expect(r.status, `${name}: ${r.stderr}`).toBe(0);
+      expect(text).toContain(`REPO=${shellQuote(ODD_REPO)}`);
+    }
+    const echo = spawnSync('bash', ['-c', `REPO=${shellQuote(ODD_REPO)}; printf %s "$REPO"`], { encoding: 'utf8' });
+    expect(echo.stdout).toBe(ODD_REPO);
   });
 
   it('uses GNU stat, systemctl --user, notify-send and mise, and nothing from macOS', () => {

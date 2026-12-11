@@ -14,6 +14,12 @@ export const unitName = (label) => `${parseLabel(label)}.service`;
 export const systemdQuote = (s) => `"${String(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
 
 /**
+ * systemdQuote for an ExecStart argument, where systemd also expands `$VAR` and `${VAR}`: `$` becomes `$$`.
+ * Not for Environment= lines: they give `$` no special meaning, so `$$` would stay `$$` there.
+ */
+export const systemdExecQuote = (s) => systemdQuote(String(s).replaceAll('$', () => '$$'));
+
+/**
  * A double-quoted argument for a .desktop Exec key: `"`, `` ` ``, `$` and `\` escaped with `\` (the quoting rule), then
  * every `\` doubled (the string escape rule, applied before the quoting), and `%` doubled (a field code).
  */
@@ -37,7 +43,7 @@ ${OWNER_MARK}
 
 [Service]
 Type=simple
-ExecStart=/bin/bash ${systemdQuote(wrapperPath)}
+ExecStart=/bin/bash ${systemdExecQuote(wrapperPath)}
 ${env.map(([k, v]) => `Environment=${systemdQuote(`${k}=${v}`)}`).join('\n')}
 `;
 }
