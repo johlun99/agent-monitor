@@ -3,6 +3,8 @@ export declare const BUNDLE_NAME: string;
 export declare const BUNDLE_ID: string;
 export declare const DEFAULT_LABEL: string;
 export declare function parseLabel(label: string): string;
+export declare function parsePort(port: number | string): number;
+export declare function findNodeBlock(missingCall: string, o?: { mise?: boolean }): string;
 export declare function repoDirFrom(scriptUrl: string): string;
 export declare function shellQuote(s: string): string;
 export declare function infoPlist(o: { version: string }): string;
@@ -14,7 +16,7 @@ export declare function launcherScript(o: {
   port: number;
   logFile: string;
 }): string;
-export declare function serverWrapperScript(o: { repoDir: string; nodePath: string }): string;
+export declare function serverWrapperScript(o: { repoDir: string; nodePath: string; mise?: boolean; logFile?: string }): string;
 export declare function launchAgentPlist(o: {
   label: string;
   wrapperPath: string;
