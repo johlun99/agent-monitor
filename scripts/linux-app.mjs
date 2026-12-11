@@ -2,9 +2,11 @@
 // Pure string builders, so they can be unit-tested (test/scripts/linux-app.test.ts). The macOS launcher in
 // app-bundle.mjs is a separate builder on purpose: sharing code with it would risk the macOS text.
 import { chmod, copyFile, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_LABEL, findNodeBlock, parseLabel, parsePort, repoDirFrom, serverWrapperScript, shellQuote } from './app-bundle.mjs';
 import { realExec } from './app-state.mjs';
+import { appPaths } from './platform.mjs';
 
 export const DESKTOP_FILE = 'ai-monitor.desktop';
 /** Marks the unit and the desktop entry as ours: install and uninstall only replace or remove files that carry it. */
@@ -294,7 +296,7 @@ async function readIfExists(path) {
  */
 export async function uninstallLinuxApp({
   dataDir, unitDir, applicationsDir, label = DEFAULT_LABEL, exec = realExec, log = () => {}, logFile, profileDir,
-  repoDir = repoDirFrom(import.meta.url),
+  repoDir = repoDirFrom(import.meta.url), usageDir = appPaths({ platform: 'linux', env: process.env, home: homedir() }).usageDir,
 }) {
   if (!dataDir) throw new Error('--data-dir must not be empty');
   if (!unitDir) throw new Error('--unit-dir must not be empty');
@@ -328,5 +330,5 @@ export async function uninstallLinuxApp({
   if (reload.status !== 0) log(`uninstall-app: could not run systemctl --user daemon-reload (${reload.stderr.trim() || `status ${reload.status}`})`);
   log(hadDesktop ? `uninstall-app: removed ${desktopPath}` : `uninstall-app: ${desktopPath} was not installed`);
   if (hadUnit) log(`uninstall-app: removed ${unitPath}`);
-  log(`uninstall-app: kept the log ${logFile}, the Chrome profile ${profileDir} and the usage data in ${dataDir} (delete them by hand if you want)`);
+  log(`uninstall-app: kept the log ${logFile}, the Chrome profile ${profileDir} and the usage data in ${usageDir} (delete them by hand if you want)`);
 }

@@ -37,6 +37,7 @@ if (process.platform === 'linux') {
       label: values.label ?? DEFAULT_LABEL,
       logFile: paths.logFile,
       profileDir: defaultProfileDir(home, 'linux'),
+      usageDir: paths.usageDir,
       log: (m) => console.log(m),
     });
   } catch (e) {

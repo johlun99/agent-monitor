@@ -504,7 +504,7 @@ describe('installLinuxApp and uninstallLinuxApp', () => {
     await writeFile(d.logFile, 'log');
     const f = fakeExec(RUNNING);
     const logs: string[] = [];
-    await uninstallLinuxApp({ ...opts(d), exec: f.exec, log: (m: string) => logs.push(m), profileDir: d.profileDir });
+    await uninstallLinuxApp({ ...opts(d), exec: f.exec, log: (m: string) => logs.push(m), profileDir: d.profileDir, usageDir: '/home/x/usage-here' });
     expect(f.calls.map((c) => c.split(' ').slice(0, 3).join(' '))).toEqual(['systemctl --user show', 'systemctl --user stop', 'systemctl --user daemon-reload']);
     for (const p of [join(d.dataDir, 'bin'), join(d.dataDir, 'icon.svg'), join(d.unitDir, unitName(LABEL)), join(d.applicationsDir, DESKTOP_FILE)]) {
       expect(existsSync(p), p).toBe(false);
@@ -515,6 +515,8 @@ describe('installLinuxApp and uninstallLinuxApp', () => {
     const text = logs.join('\n');
     expect(text).toContain(d.logFile);
     expect(text).toContain(d.profileDir);
+    expect(text).toContain('the usage data in /home/x/usage-here');
+    expect(text).not.toContain(`usage data in ${d.dataDir} `);
   });
 
   it('uninstall removes only our own files from the data dir (e.g. --data-dir=~/.local keeps the real bin/)', async () => {

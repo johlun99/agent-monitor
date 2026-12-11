@@ -46,4 +46,6 @@ export declare function uninstallLinuxApp(o: {
   logFile: string;
   profileDir: string;
   repoDir?: string;
+  /** Where the usage data is (appPaths().usageDir); only named in the log, never removed. */
+  usageDir?: string;
 }): Promise<void>;
