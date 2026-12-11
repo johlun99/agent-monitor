@@ -718,7 +718,7 @@ describe('installBundle and uninstallBundle', () => {
     expect(out.stdout).toContain(`--app=http://127.0.0.1:${port}/`);
   });
 
-  it('refuses an empty dest, and never replaces something that is not an AI Monitor bundle', async () => {
+  it.runIf(onMac)('refuses an empty dest, and never replaces something that is not an AI Monitor bundle', async () => {
     const o = await setup();
     await expect(installBundle({ ...opts(o), dest: '' })).rejects.toThrow(/empty/);
     const out = spawnSync(process.execPath, [join(REPO, 'scripts/install-app.mjs'), '--dest='], { encoding: 'utf8' });
@@ -743,7 +743,7 @@ describe('installBundle and uninstallBundle', () => {
     expect((await stat(join(o2.dest, BUNDLE_NAME, 'keep.txt'))).isFile()).toBe(true);
   });
 
-  it('validates the label: non-empty, letters, digits, "." and "-" only (install, uninstall, plist, launcher, stop)', async () => {
+  it.runIf(onMac)('validates the label: non-empty, letters, digits, "." and "-" only (install, uninstall, plist, launcher, stop)', async () => {
     expect(parseLabel('local.ai-monitor.test-1')).toBe('local.ai-monitor.test-1');
     for (const bad of ['', 'a b', 'a/b', "a'b", 'a;rm', 'å', '../x', 'a&b']) {
       expect(() => parseLabel(bad), JSON.stringify(bad)).toThrow(/invalid label/);
@@ -873,7 +873,7 @@ describe('installBundle and uninstallBundle', () => {
     }
   });
 
-  it('npm run stop reports clearly when the server is not running via the app (test label, never loaded)', () => {
+  it.runIf(onMac)('npm run stop reports clearly when the server is not running via the app (test label, never loaded)', () => {
     const out = spawnSync(process.execPath, [join(REPO, 'scripts/stop.mjs'), `--label=local.ai-monitor.test-never-${Date.now()}`], { encoding: 'utf8' });
     expect(out.status, out.stderr).toBe(0);
     expect(out.stdout).toContain('not running via the app');

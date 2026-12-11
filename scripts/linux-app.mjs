@@ -1,7 +1,10 @@
 // The Linux packaging: the systemd user unit for the server, the .desktop entry and the launcher it runs.
 // Pure string builders, so they can be unit-tested (test/scripts/linux-app.test.ts). The macOS launcher in
 // app-bundle.mjs is a separate builder on purpose: sharing code with it would risk the macOS text.
-import { findNodeBlock, parseLabel, parsePort, shellQuote } from './app-bundle.mjs';
+import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { DEFAULT_LABEL, findNodeBlock, parseLabel, parsePort, serverWrapperScript, shellQuote } from './app-bundle.mjs';
+import { realExec } from './app-state.mjs';
 
 export const DESKTOP_FILE = 'ai-monitor.desktop';
 /** Marks the unit and the desktop entry as ours: install and uninstall only replace or remove files that carry it. */
@@ -173,4 +176,133 @@ fi
 
 if ! OUT="$("$NODE" scripts/open.mjs 2>&1)"; then fail "$OUT"; fi; [[ -z "$OUT" ]] || echo "$OUT"
 `;
+}
+
+const STOP_HINT = 'the app starts it again on demand';
+
+/** The state of a systemd user unit: loaded, running (active or activating) and its main pid. */
+export function unitState({ unit, exec }) {
+  const r = exec('systemctl', ['--user', 'show', '-p', 'LoadState', '-p', 'ActiveState', '-p', 'MainPID', unit]);
+  if (r.status !== 0) return { loaded: false, running: false };
+  const props = Object.fromEntries(r.stdout.split('\n').map((l) => {
+    const i = l.indexOf('=');
+    return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1).trim()];
+  }));
+  const pid = Number(props.MainPID);
+  const state = { loaded: props.LoadState === 'loaded', running: props.ActiveState === 'active' || props.ActiveState === 'activating' };
+  return pid > 0 ? { ...state, pid } : state;
+}
+
+/** What `npm run stop` does on Linux. `systemctl stop` blocks until the unit is down, so there is nothing to wait for. */
+export function planStopLinux({ unit, unload = false, exec }) {
+  if (unload) {
+    return {
+      action: 'unsupported',
+      message: '--unload is macOS only: systemd reads the unit from its file; use npm run uninstall-app to remove it',
+    };
+  }
+  const state = unitState({ unit, exec });
+  if (!state.loaded) return { action: 'not-loaded', message: `the server is not running via the app (${unit} is not loaded in systemd); ${STOP_HINT}` };
+  if (!state.running) return { action: 'not-running', message: `the server is not running via the app (${unit} is loaded but idle); ${STOP_HINT}` };
+  return {
+    action: 'stop', pid: state.pid, command: ['systemctl', '--user', 'stop', unit],
+    message: `stopping the server (${unit}${state.pid ? `, pid ${state.pid}` : ''})`,
+  };
+}
+
+/** Whether the file exists; throws if it exists but is not ours (no OWNER_MARK). */
+async function checkOurFile(path) {
+  let text;
+  try { text = await readFile(path, 'utf8'); } catch (e) {
+    if (e && e.code === 'ENOENT') return false;
+    throw e;
+  }
+  if (!text.split('\n').includes(OWNER_MARK)) throw new Error(`${path} exists but was not made by AI Monitor (no ${OWNER_MARK}): not touching it`);
+  return true;
+}
+
+/**
+ * Installs the launcher, the server wrapper, the icon, the systemd user unit and the .desktop entry. Everything is
+ * generated and the existing files checked before anything on disk changes. Returns the path of the .desktop file.
+ */
+export async function installLinuxApp({
+  repoDir, nodePath, nodeVersion = process.version, dataDir, unitDir, applicationsDir, label = DEFAULT_LABEL, port = 4317,
+  logFile, claudeHome, exec = realExec, log = () => {},
+}) {
+  if (!/^v22\./.test(nodeVersion)) {
+    throw new Error(`the app needs Node 22 but this is ${nodeVersion}: run it with Node 22 first on PATH, e.g. PATH="$(mise where node@22)/bin:$PATH" npm run install-app`);
+  }
+  if (!dataDir) throw new Error('--data-dir must not be empty');
+  if (!unitDir) throw new Error('--unit-dir must not be empty');
+  if (!applicationsDir) throw new Error('--applications-dir must not be empty');
+  const unit = unitName(label);
+  const binDir = join(dataDir, 'bin');
+  const launcherPath = join(binDir, 'ai-monitor-launch');
+  const wrapperPath = join(binDir, 'ai-monitor-server');
+  const iconPath = join(dataDir, 'icon.svg');
+  const unitPath = join(unitDir, unit);
+  const desktopPath = join(applicationsDir, DESKTOP_FILE);
+  const launcher = linuxLauncherScript({ repoDir, nodePath, label, unitPath, port, logFile });
+  const wrapper = serverWrapperScript({ repoDir, nodePath, mise: true, logFile });
+  const unitText = systemdUnit({ label, wrapperPath, port, claudeHome });
+  const desktop = desktopEntry({ launcherPath, iconPath });
+  await checkOurFile(desktopPath);
+  await checkOurFile(unitPath);
+
+  if (unitState({ unit, exec }).running) {
+    const out = exec('systemctl', ['--user', 'stop', unit]);
+    log(out.status === 0
+      ? `install-app: the server ${unit} was running: it was stopped so that the new files apply. It starts again at the next app start.`
+      : `install-app: could not stop ${unit} (${out.stderr.trim() || `status ${out.status}`}): a running server may still use the old files. Run \`npm run stop\` and install again.`);
+  }
+
+  await mkdir(binDir, { recursive: true });
+  await writeFile(launcherPath, launcher);
+  await chmod(launcherPath, 0o755);
+  await writeFile(wrapperPath, wrapper);
+  await chmod(wrapperPath, 0o755);
+  await copyFile(join(repoDir, 'assets', 'icon.svg'), iconPath);
+  await mkdir(unitDir, { recursive: true });
+  await writeFile(unitPath, unitText);
+  await mkdir(applicationsDir, { recursive: true });
+  await writeFile(desktopPath, desktop);
+  if (logFile) await mkdir(dirname(logFile), { recursive: true }); // the wrapper appends to the log
+
+  const reload = exec('systemctl', ['--user', 'daemon-reload']);
+  log(reload.status === 0
+    ? `install-app: installed ${unit} (not started; the app starts it)`
+    : `install-app: could not run systemctl --user daemon-reload (${reload.stderr.trim() || `status ${reload.status}`}). Nothing is lost: the launcher reloads the units itself at its next start.`);
+  return desktopPath;
+}
+
+/**
+ * Stops the server if it runs, then removes the unit, the .desktop entry, the launcher, the wrapper and the icon (only
+ * files that are ours). Keeps the log, the Chrome profile and the usage data. Checks ownership before changing anything.
+ */
+export async function uninstallLinuxApp({
+  dataDir, unitDir, applicationsDir, label = DEFAULT_LABEL, exec = realExec, log = () => {}, logFile, profileDir,
+}) {
+  if (!dataDir) throw new Error('--data-dir must not be empty');
+  if (!unitDir) throw new Error('--unit-dir must not be empty');
+  if (!applicationsDir) throw new Error('--applications-dir must not be empty');
+  const unit = unitName(label);
+  const unitPath = join(unitDir, unit);
+  const desktopPath = join(applicationsDir, DESKTOP_FILE);
+  const hadDesktop = await checkOurFile(desktopPath);
+  const hadUnit = await checkOurFile(unitPath);
+  if (unitState({ unit, exec }).running) {
+    const out = exec('systemctl', ['--user', 'stop', unit]);
+    log(out.status === 0
+      ? `uninstall-app: stopped ${unit}`
+      : `uninstall-app: could not stop ${unit} (${out.stderr.trim() || `status ${out.status}`}): the server may still be running; stop it with \`npm run stop\`. Removing the files anyway.`);
+  }
+  await rm(unitPath, { force: true });
+  await rm(desktopPath, { force: true });
+  await rm(join(dataDir, 'bin'), { recursive: true, force: true });
+  await rm(join(dataDir, 'icon.svg'), { force: true });
+  const reload = exec('systemctl', ['--user', 'daemon-reload']);
+  if (reload.status !== 0) log(`uninstall-app: could not run systemctl --user daemon-reload (${reload.stderr.trim() || `status ${reload.status}`})`);
+  log(hadDesktop ? `uninstall-app: removed ${desktopPath}` : `uninstall-app: ${desktopPath} was not installed`);
+  if (hadUnit) log(`uninstall-app: removed ${unitPath}`);
+  log(`uninstall-app: kept the log ${logFile}, the Chrome profile ${profileDir} and the usage data in ${dataDir} (delete them by hand if you want)`);
 }

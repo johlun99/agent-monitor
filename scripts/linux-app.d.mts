@@ -1,3 +1,4 @@
+import type { Exec } from './app-state.mjs';
 export declare const DESKTOP_FILE: string;
 export declare const OWNER_MARK: string;
 export declare function unitName(label: string): string;
@@ -14,3 +15,34 @@ export declare function linuxLauncherScript(o: {
   port: number;
   logFile: string;
 }): string;
+export declare function unitState(o: { unit: string; exec: Exec }): { loaded: boolean; running: boolean; pid?: number };
+export declare function planStopLinux(o: { unit: string; unload?: boolean; exec: Exec }): {
+  action: 'not-loaded' | 'not-running' | 'stop' | 'unsupported';
+  pid?: number;
+  command?: string[];
+  message: string;
+};
+export declare function installLinuxApp(o: {
+  repoDir: string;
+  nodePath: string;
+  nodeVersion?: string;
+  dataDir: string;
+  unitDir: string;
+  applicationsDir: string;
+  label?: string;
+  port?: number | string;
+  logFile: string;
+  claudeHome?: string;
+  exec?: Exec;
+  log?: (m: string) => void;
+}): Promise<string>;
+export declare function uninstallLinuxApp(o: {
+  dataDir: string;
+  unitDir: string;
+  applicationsDir: string;
+  label?: string;
+  exec?: Exec;
+  log?: (m: string) => void;
+  logFile: string;
+  profileDir: string;
+}): Promise<void>;

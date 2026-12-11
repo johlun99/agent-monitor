@@ -1,15 +1,16 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { execFile, spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { serverWrapperScript, shellQuote } from '../../scripts/app-bundle.mjs';
 import {
   DESKTOP_FILE, OWNER_MARK, desktopEntry, desktopExecQuote, linuxLauncherScript, systemdExecQuote, systemdQuote, systemdUnit,
-  unitName,
+  installLinuxApp, planStopLinux, uninstallLinuxApp, unitName, unitState,
 } from '../../scripts/linux-app.mjs';
+import type { Exec } from '../../scripts/app-state.mjs';
 
 const onLinux = process.platform === 'linux';
 
@@ -334,4 +335,240 @@ describe.runIf(onLinux)('the linux launcher, run with fake tools', () => {
     expect(out.status).toBe(1);
     expect(out.stderr).toContain('AI_MONITOR_BROWSER');
   });
+});
+
+describe('unitState and planStopLinux', () => {
+  const showOut = (stdout: string, status = 0): Exec => () => ({ status, stdout, stderr: '' });
+  const UNIT = unitName(LABEL);
+
+  it('asks systemctl for the three properties', () => {
+    const calls: string[][] = [];
+    unitState({ unit: UNIT, exec: (c, a) => { calls.push([c, ...a]); return { status: 0, stdout: '', stderr: '' }; } });
+    expect(calls).toEqual([['systemctl', '--user', 'show', '-p', 'LoadState', '-p', 'ActiveState', '-p', 'MainPID', UNIT]]);
+  });
+
+  it('not-found is neither loaded nor running; a failed call too', () => {
+    expect(unitState({ unit: UNIT, exec: showOut('LoadState=not-found\nActiveState=inactive\nMainPID=0\n') })).toEqual({ loaded: false, running: false });
+    expect(unitState({ unit: UNIT, exec: showOut('LoadState=loaded\nActiveState=active\nMainPID=7\n', 1) })).toEqual({ loaded: false, running: false });
+  });
+
+  it('loaded + active + pid; activating counts as running; idle has no pid', () => {
+    expect(unitState({ unit: UNIT, exec: showOut('LoadState=loaded\nActiveState=active\nMainPID=4242\n') })).toEqual({ loaded: true, running: true, pid: 4242 });
+    expect(unitState({ unit: UNIT, exec: showOut('LoadState=loaded\nActiveState=activating\nMainPID=0\n') })).toEqual({ loaded: true, running: true });
+    expect(unitState({ unit: UNIT, exec: showOut('LoadState=loaded\nActiveState=inactive\nMainPID=0\n') })).toEqual({ loaded: true, running: false });
+  });
+
+  it('plans all four actions', () => {
+    const plan = (stdout: string, unload = false) => planStopLinux({ unit: UNIT, unload, exec: showOut(stdout) });
+    expect(plan('LoadState=not-found\nActiveState=inactive\nMainPID=0').action).toBe('not-loaded');
+    expect(plan('LoadState=loaded\nActiveState=inactive\nMainPID=0').action).toBe('not-running');
+    const stop = plan('LoadState=loaded\nActiveState=active\nMainPID=9');
+    expect(stop.action).toBe('stop');
+    expect(stop.command).toEqual(['systemctl', '--user', 'stop', UNIT]);
+    const un = plan('LoadState=loaded\nActiveState=active\nMainPID=9', true);
+    expect(un.action).toBe('unsupported');
+    expect(un.message).toBe('--unload is macOS only: systemd reads the unit from its file; use npm run uninstall-app to remove it');
+  });
+});
+
+describe('installLinuxApp and uninstallLinuxApp', () => {
+  const dirs: string[] = [];
+  afterEach(async () => { await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true }))); });
+  const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'ai-monitor-linux-inst-')); dirs.push(d); return d; };
+  const IDLE = 'LoadState=loaded\nActiveState=inactive\nMainPID=0\n';
+  const RUNNING = 'LoadState=loaded\nActiveState=active\nMainPID=4242\n';
+  const fakeExec = (show = 'LoadState=not-found\n', failReload = false) => {
+    const calls: string[] = [];
+    const exec: Exec = (cmd, args) => {
+      calls.push(`${cmd} ${args.join(' ')}`);
+      if (args[1] === 'show') return { status: 0, stdout: show, stderr: '' };
+      if (failReload && args[1] === 'daemon-reload') return { status: 1, stdout: '', stderr: 'no bus' };
+      return { status: 0, stdout: '', stderr: '' };
+    };
+    return { exec, calls };
+  };
+  const setup = async () => {
+    const root = await tmp();
+    return {
+      root, dataDir: join(root, 'data', 'ai-monitor'), unitDir: join(root, 'cfg', 'systemd', 'user'), applicationsDir: join(root, 'data', 'applications'),
+      logFile: join(root, 'state', 'ai-monitor', 'server.log'), profileDir: join(root, 'data', 'ai-monitor', 'chrome-profile'),
+    };
+  };
+  const opts = (d: Awaited<ReturnType<typeof setup>>, extra: object = {}) => ({
+    repoDir: REPO, nodePath: '/home/x/.local/share/mise/installs/node/22.1.0/bin/node', nodeVersion: 'v22.1.0', dataDir: d.dataDir,
+    unitDir: d.unitDir, applicationsDir: d.applicationsDir, label: LABEL, port: 4317, logFile: d.logFile, ...extra,
+  });
+  const mode = (p: string) => statSync(p).mode & 0o777;
+
+  it('writes the five files (launcher and wrapper 755), then daemon-reload after the show', async () => {
+    const d = await setup();
+    const f = fakeExec();
+    const logs: string[] = [];
+    const desktop = await installLinuxApp(opts(d, { exec: f.exec, log: (m: string) => logs.push(m) }));
+    expect(desktop).toBe(join(d.applicationsDir, DESKTOP_FILE));
+    expect(f.calls).toEqual([`systemctl --user show -p LoadState -p ActiveState -p MainPID ${unitName(LABEL)}`, 'systemctl --user daemon-reload']);
+    const launcher = join(d.dataDir, 'bin', 'ai-monitor-launch');
+    const wrapper = join(d.dataDir, 'bin', 'ai-monitor-server');
+    expect(mode(launcher)).toBe(0o755);
+    expect(mode(wrapper)).toBe(0o755);
+    expect(await readFile(join(d.dataDir, 'icon.svg'), 'utf8')).toBe(await readFile(join(REPO, 'assets', 'icon.svg'), 'utf8'));
+    expect(await readFile(wrapper, 'utf8')).toContain('mise where node@22');
+    expect(await readFile(wrapper, 'utf8')).toContain(d.logFile);
+    const unit = await readFile(join(d.unitDir, unitName(LABEL)), 'utf8');
+    expect(unit).toContain(OWNER_MARK);
+    expect(unit).toContain(wrapper);
+    const entry = await readFile(desktop, 'utf8');
+    expect(entry).toContain(OWNER_MARK);
+    expect(entry).toContain(launcher);
+    expect(logs.join('\n')).not.toContain('stopped');
+  });
+
+  it('stops a running service before it writes anything, and logs it', async () => {
+    const d = await setup();
+    const f = fakeExec(RUNNING);
+    const logs: string[] = [];
+    await installLinuxApp(opts(d, { exec: f.exec, log: (m: string) => logs.push(m) }));
+    expect(f.calls.map((c) => c.split(' ').slice(0, 3).join(' '))).toEqual(['systemctl --user show', 'systemctl --user stop', 'systemctl --user daemon-reload']);
+    expect(logs.join('\n')).toContain('stopped');
+  });
+
+  it('a failed daemon-reload is logged and does not throw', async () => {
+    const d = await setup();
+    const logs: string[] = [];
+    await installLinuxApp(opts(d, { exec: fakeExec(IDLE, true).exec, log: (m: string) => logs.push(m) }));
+    expect(logs.join('\n')).toContain('daemon-reload');
+    expect(logs.join('\n')).toContain('no bus');
+    expect(existsSync(join(d.applicationsDir, DESKTOP_FILE))).toBe(true);
+  });
+
+  it('review focus 5: a foreign .desktop file stops the install and stays untouched', async () => {
+    const d = await setup();
+    await mkdir(d.applicationsDir, { recursive: true });
+    const path = join(d.applicationsDir, DESKTOP_FILE);
+    await writeFile(path, '[Desktop Entry]\nName=Mine\n');
+    const f = fakeExec(RUNNING);
+    await expect(installLinuxApp(opts(d, { exec: f.exec }))).rejects.toThrow(/not made by AI Monitor/);
+    expect(await readFile(path, 'utf8')).toBe('[Desktop Entry]\nName=Mine\n');
+    expect(f.calls).toEqual([]);
+    expect(existsSync(join(d.dataDir, 'bin'))).toBe(false);
+  });
+
+  it('review focus 5: a foreign unit file stops the install and stays untouched', async () => {
+    const d = await setup();
+    await mkdir(d.unitDir, { recursive: true });
+    const path = join(d.unitDir, unitName(LABEL));
+    await writeFile(path, '[Service]\nExecStart=/bin/true\n');
+    await expect(installLinuxApp(opts(d, { exec: fakeExec().exec }))).rejects.toThrow(/not made by AI Monitor/);
+    expect(await readFile(path, 'utf8')).toBe('[Service]\nExecStart=/bin/true\n');
+    expect(existsSync(join(d.applicationsDir, DESKTOP_FILE))).toBe(false);
+  });
+
+  it('reinstalling over our own files works', async () => {
+    const d = await setup();
+    await installLinuxApp(opts(d, { exec: fakeExec().exec }));
+    await installLinuxApp(opts(d, { exec: fakeExec().exec, port: 4400 }));
+    expect(await readFile(join(d.unitDir, unitName(LABEL)), 'utf8')).toContain('PORT=4400');
+  });
+
+  it('Node 26 is refused with a hint that names mise where node@22', async () => {
+    const d = await setup();
+    const f = fakeExec();
+    await expect(installLinuxApp(opts(d, { exec: f.exec, nodeVersion: 'v26.0.0' }))).rejects.toThrow(/needs Node 22 but this is v26\.0\.0.*mise where node@22/);
+    expect(f.calls).toEqual([]);
+    expect(existsSync(d.dataDir)).toBe(false);
+  });
+
+  it('uninstall removes the five files, keeps the log and the profile and names both', async () => {
+    const d = await setup();
+    await installLinuxApp(opts(d, { exec: fakeExec().exec }));
+    await mkdir(join(d.dataDir, 'chrome-profile'), { recursive: true });
+    await mkdir(join(d.dataDir, 'usage'), { recursive: true });
+    await mkdir(join(d.logFile, '..'), { recursive: true });
+    await writeFile(d.logFile, 'log');
+    const f = fakeExec(RUNNING);
+    const logs: string[] = [];
+    await uninstallLinuxApp({ ...opts(d), exec: f.exec, log: (m: string) => logs.push(m), profileDir: d.profileDir });
+    expect(f.calls.map((c) => c.split(' ').slice(0, 3).join(' '))).toEqual(['systemctl --user show', 'systemctl --user stop', 'systemctl --user daemon-reload']);
+    for (const p of [join(d.dataDir, 'bin'), join(d.dataDir, 'icon.svg'), join(d.unitDir, unitName(LABEL)), join(d.applicationsDir, DESKTOP_FILE)]) {
+      expect(existsSync(p), p).toBe(false);
+    }
+    expect(existsSync(d.logFile)).toBe(true);
+    expect(existsSync(d.profileDir)).toBe(true);
+    expect(existsSync(join(d.dataDir, 'usage'))).toBe(true);
+    const text = logs.join('\n');
+    expect(text).toContain(d.logFile);
+    expect(text).toContain(d.profileDir);
+  });
+
+  it('uninstall works when nothing is installed', async () => {
+    const d = await setup();
+    const logs: string[] = [];
+    await uninstallLinuxApp({ ...opts(d), exec: fakeExec().exec, log: (m: string) => logs.push(m), profileDir: d.profileDir });
+    expect(logs.join('\n')).toContain('was not installed');
+  });
+
+  it('review focus 5: uninstall refuses a foreign file and removes nothing', async () => {
+    const d = await setup();
+    await installLinuxApp(opts(d, { exec: fakeExec().exec }));
+    const path = join(d.applicationsDir, DESKTOP_FILE);
+    await writeFile(path, '[Desktop Entry]\nName=Mine\n');
+    await expect(uninstallLinuxApp({ ...opts(d), exec: fakeExec().exec, profileDir: d.profileDir })).rejects.toThrow(/not made by AI Monitor/);
+    expect(await readFile(path, 'utf8')).toBe('[Desktop Entry]\nName=Mine\n');
+    expect(existsSync(join(d.unitDir, unitName(LABEL)))).toBe(true);
+    expect(existsSync(join(d.dataDir, 'bin'))).toBe(true);
+  });
+});
+
+describe.runIf(onLinux)('install-app and uninstall-app, end to end (fake systemctl)', () => {
+  const dirs: string[] = [];
+  afterEach(async () => { await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true }))); });
+  const tmp = async () => { const d = await mkdtemp(join(tmpdir(), 'ai-monitor-linux-e2e-')); dirs.push(d); return d; };
+
+  it('installs, then uninstalls, without touching the real home', async () => {
+    const root = await tmp();
+    const bin = join(root, 'bin');
+    await mkdir(bin);
+    const callsFile = join(root, 'calls');
+    await writeFile(join(bin, 'systemctl'), `#!/bin/bash
+echo "$*" >> ${shellQuote(callsFile)}
+if [[ "$2" == show ]]; then echo LoadState=not-found; fi
+exit 0
+`, { mode: 0o755 });
+    const node22 = spawnSync('mise', ['where', 'node@22'], { encoding: 'utf8' }).stdout.trim();
+    const nodeBin = node22 ? join(node22, 'bin') : dirname(process.execPath);
+    const free = await new Promise<number>((res) => {
+      const s = createServer();
+      s.listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)); });
+    });
+    const home = join(root, 'home');
+    await mkdir(home);
+    const flags = [
+      `--data-dir=${join(root, 'data')}`, `--unit-dir=${join(root, 'units')}`, `--applications-dir=${join(root, 'apps')}`, `--label=${LABEL}`,
+    ];
+    const env = {
+      PATH: `${bin}:${nodeBin}:/usr/bin:/bin`, HOME: home,
+      XDG_DATA_HOME: join(root, 'xdg-data'), XDG_STATE_HOME: join(root, 'xdg-state'), XDG_CONFIG_HOME: join(root, 'xdg-config'),
+    };
+    const realBefore = [join(homedir(), '.local/share/ai-monitor'), join(homedir(), '.local/state/ai-monitor'), join(homedir(), '.config/systemd/user', unitName(LABEL))].map(existsSync);
+    const run = (script: string, extra: string[]) =>
+      spawnSync('npm', ['run', script, '--silent', '--', ...flags, ...extra], { cwd: REPO, encoding: 'utf8', env });
+
+    const inst = run('install-app', [`--port=${free}`]);
+    expect(inst.status, inst.stderr).toBe(0);
+    expect(existsSync(join(root, 'apps', DESKTOP_FILE))).toBe(true);
+    expect(existsSync(join(root, 'units', unitName(LABEL)))).toBe(true);
+    expect(existsSync(join(root, 'data', 'bin', 'ai-monitor-launch'))).toBe(true);
+    expect(await readFile(join(root, 'units', unitName(LABEL)), 'utf8')).toContain(`PORT=${free}`);
+    expect(await readFile(callsFile, 'utf8')).toContain('--user daemon-reload');
+
+    const un = run('uninstall-app', []);
+    expect(un.status, un.stderr).toBe(0);
+    expect(existsSync(join(root, 'apps', DESKTOP_FILE))).toBe(false);
+    expect(existsSync(join(root, 'units', unitName(LABEL)))).toBe(false);
+    expect(existsSync(join(root, 'data', 'bin'))).toBe(false);
+
+    const realAfter = [join(homedir(), '.local/share/ai-monitor'), join(homedir(), '.local/state/ai-monitor'), join(homedir(), '.config/systemd/user', unitName(LABEL))].map(existsSync);
+    expect(realAfter).toEqual(realBefore);
+    expect(existsSync(join(homedir(), '.config/systemd/user', unitName(LABEL)))).toBe(false);
+  }, 60_000);
 });
