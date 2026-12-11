@@ -46,6 +46,9 @@ ${OWNER_MARK}
 
 [Service]
 Type=simple
+# After a stall the process can hang on exit behind a blocked threadpool thread; systemd's default 90 s stop timeout
+# would delay the watchdog's restart that long.
+TimeoutStopSec=5
 ExecStart=/bin/bash ${systemdExecQuote(wrapperPath)}
 ${env.map(([k, v]) => `Environment=${systemdQuote(`${k}=${v}`)}`).join('\n')}
 `;

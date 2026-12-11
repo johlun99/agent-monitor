@@ -94,6 +94,7 @@ describe('systemd unit', () => {
   it('has the sections and lines in order, with no [Install] and no Restart=', () => {
     expect(unit).not.toContain('[Install]');
     expect(unit).not.toContain('Restart=');
+    expect(lines).toContain('TimeoutStopSec=5');
     const at = (s: string) => lines.findIndex((l) => l.startsWith(s));
     const order = ['[Unit]', 'Description=', 'X-AI-Monitor=1', '# ', '[Service]', 'Type=', 'ExecStart=', 'Environment="PORT=', 'Environment="AI_MONITOR_SYSTEMD_UNIT='].map(at);
     expect(order.every((i) => i >= 0)).toBe(true);
