@@ -110,6 +110,10 @@ saves the numbers for the usage view. It never throws, always exits 0 and uses o
 `npm run statusline` (under `nvm use 22`) prints the `statusLine` snippet for `~/.claude/settings.json` and a
 ready-to-paste `!` line that backs the file up to `~/Library/Application Support/ai-monitor/backup/` and adds the
 key. The script itself only reads that file; you run the line. If a `statusLine` already exists it warns instead.
+On Linux, run it with Node 22 first on `PATH` (`PATH="$(mise where node@22)/bin:$PATH" npm run statusline`); the backup
+goes to `$XDG_DATA_HOME/ai-monitor/backup/` (default `~/.local/share/ai-monitor/backup/`). The server reads
+`XDG_DATA_HOME` from the systemd user manager's environment, not from your shell: if you set it in your shell, set it
+there too (for example in `~/.config/environment.d/`), or not at all.
 
 Data goes to `~/Library/Application Support/ai-monitor/usage/` on macOS and `$XDG_DATA_HOME/ai-monitor/usage/` (default `~/.local/share/ai-monitor/usage/`) on Linux (`AI_MONITOR_DATA_DIR` overrides it; never under
 `~/.claude`): `latest.json` and `samples.jsonl` (a row only when a percentage changes; rows older than 8 days are pruned once the file grows past 256 KB).
