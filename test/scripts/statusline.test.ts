@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { appPaths } from '../../scripts/platform.mjs';
 import { parseRateLimits, formatStatusLine, writeUsage, dataDir } from '../../scripts/statusline.mjs';
 
 const SCRIPT = resolve(__dirname, '../../scripts/statusline.mjs');
@@ -79,7 +80,7 @@ describe('writeUsage', () => {
 
 describe('dataDir', () => {
   it('defaults under Application Support and honours the override', () => {
-    expect(dataDir({}, '/Users/x')).toBe('/Users/x/Library/Application Support/ai-monitor/usage');
+    expect(dataDir({}, '/Users/x', 'darwin')).toBe('/Users/x/Library/Application Support/ai-monitor/usage');
     expect(dataDir({ AI_MONITOR_DATA_DIR: '/tmp/u' }, '/Users/x')).toBe('/tmp/u');
   });
   it('throws for a path under ~/.claude', () => {
@@ -183,12 +184,12 @@ describe('fix round 1', () => {
     const home = () => join(tmp, 'home');
     const settingsFile = () => join(tmp, 'settings.json');
     const bangLine = () => {
-      const r = spawnSync(process.execPath, [SETUP, `--settings=${settingsFile()}`], { encoding: 'utf8', env: { ...process.env, HOME: home() } });
+      const r = spawnSync(process.execPath, [SETUP, `--settings=${settingsFile()}`], { encoding: 'utf8', env: { ...process.env, HOME: home(), XDG_DATA_HOME: '' } });
       return r.stdout.split('\n').find((x) => x.startsWith('!'))!.slice(1);
     };
-    const paste = (line: string) => spawnSync('bash', ['-c', line], { encoding: 'utf8', env: { ...process.env, HOME: home() } });
+    const paste = (line: string) => spawnSync('bash', ['-c', line], { encoding: 'utf8', env: { ...process.env, HOME: home(), XDG_DATA_HOME: '' } });
     const backups = () => {
-      const dir = join(home(), 'Library', 'Application Support', 'ai-monitor', 'backup');
+      const dir = appPaths({ platform: process.platform, env: {}, home: home() }).backupDir;
       return existsSync(dir) ? readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8')) : [];
     };
 

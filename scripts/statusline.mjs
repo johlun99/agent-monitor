@@ -1,7 +1,7 @@
 // Claude Code statusLine command: reads the session JSON on stdin, saves the 5 h / weekly rate limits for the
 // ai-monitor usage view, and prints a short status line. Runs on every refresh, so it must never throw, always
 // exit 0 and stay fast. Synchronous fs only and no Node 22-only APIs (Claude Code may run it under Node 18).
-// Writes only under the data dir (default ~/Library/Application Support/ai-monitor/usage), never under ~/.claude.
+// Writes only under the data dir (default ~/Library/Application Support/ai-monitor/usage on macOS, $XDG_DATA_HOME/ai-monitor/usage on Linux), never under ~/.claude.
 // AI_MONITOR_STATUSLINE_DEBUG_KEYS=1 also writes stdin-keys.json: the sorted key paths of the input, without values.
 import {
   appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync,
@@ -9,6 +9,7 @@ import {
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appPaths } from './platform.mjs';
 
 const MAX_STDIN = 1024 * 1024;
 const PRUNE_ABOVE = 256 * 1024;
@@ -92,8 +93,8 @@ export function writeUsage(dir, l, now) {
   }
 }
 
-export function dataDir(env, home) {
-  const dir = resolve(env.AI_MONITOR_DATA_DIR || join(home, 'Library', 'Application Support', 'ai-monitor', 'usage'));
+export function dataDir(env, home, platform = process.platform) {
+  const dir = resolve(appPaths({ platform, env, home }).usageDir);
   const claude = join(resolve(home), '.claude');
   if (dir === claude || dir.startsWith(claude + sep)) throw new Error('data dir must not be under ~/.claude');
   return dir;

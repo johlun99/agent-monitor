@@ -3,7 +3,7 @@ import { openCommand } from '../../scripts/open-args.mjs';
 
 const HOME = '/Users/x';
 const PROFILE = '/Users/x/Library/Application Support/ai-monitor/chrome-profile';
-const run = (argv: string[], env: Record<string, string | undefined> = {}) => openCommand({ argv, env, home: HOME, cwd: '/Users/x/personal/ai-monitor' });
+const run = (argv: string[], env: Record<string, string | undefined> = {}) => openCommand({ argv, env, home: HOME, cwd: '/Users/x/personal/ai-monitor', platform: 'darwin' });
 
 describe('npm run open', () => {
   it('without --theme the URL has no ?theme (the screen\'s remembered theme is used)', () => {

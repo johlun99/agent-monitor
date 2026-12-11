@@ -3,7 +3,7 @@ import { infoPlist, launcherScript, serverWrapperScript, launchAgentPlist } from
 import { statePaths } from '../../scripts/app-state.mjs';
 import { defaultProfileDir, openCommand } from '../../scripts/open-args.mjs';
 import { dataDir as scriptDataDir } from '../../scripts/statusline.mjs';
-import { dataDir as serverDataDir } from '../../src/server/config.ts';
+import { dataDir as serverDataDir } from '../../src/server/config.js';
 
 // Frozen macOS output. Never update this snapshot with -u: a diff means macOS behaviour changed.
 const NODE = '/Users/x/.nvm/versions/node/v22.1.0/bin/node';
@@ -20,11 +20,11 @@ describe('darwin golden output', () => {
   it('launchAgentPlist without claudeHome', () => { expect(launchAgentPlist(PLIST_OPTS)).toMatchSnapshot(); });
   it('launchAgentPlist with claudeHome', () => { expect(launchAgentPlist({ ...PLIST_OPTS, claudeHome: '/tmp/ch' })).toMatchSnapshot(); });
   it('infoPlist', () => { expect(infoPlist({ version: '1.2.3' })).toMatchSnapshot(); });
-  it('statePaths', () => { expect(statePaths({ env: {}, home: '/Users/x' })).toMatchSnapshot(); });
-  it('defaultProfileDir', () => { expect(defaultProfileDir('/Users/x')).toMatchSnapshot(); });
+  it('statePaths', () => { expect(statePaths({ env: {}, home: '/Users/x', platform: 'darwin' })).toMatchSnapshot(); });
+  it('defaultProfileDir', () => { expect(defaultProfileDir('/Users/x', 'darwin')).toMatchSnapshot(); });
   it('openCommand', () => {
-    expect(openCommand({ argv: ['--theme=reef', '--sim=5'], env: {}, home: '/Users/x', cwd: '/Users/x/r' })).toMatchSnapshot();
+    expect(openCommand({ argv: ['--theme=reef', '--sim=5'], env: {}, home: '/Users/x', cwd: '/Users/x/r', platform: 'darwin' })).toMatchSnapshot();
   });
-  it('dataDir from scripts/statusline.mjs', () => { expect(scriptDataDir({}, '/Users/x')).toMatchSnapshot(); });
-  it('dataDir from src/server/config.ts', () => { expect(serverDataDir({}, '/Users/x')).toMatchSnapshot(); });
+  it('dataDir from scripts/statusline.mjs', () => { expect(scriptDataDir({}, '/Users/x', 'darwin')).toMatchSnapshot(); });
+  it('dataDir from src/server/config.ts', () => { expect(serverDataDir({}, '/Users/x', 'darwin')).toMatchSnapshot(); });
 });

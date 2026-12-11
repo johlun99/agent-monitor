@@ -1,4 +1,4 @@
-import { join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { PARKED_AFTER_MS } from '../shared/model.js';
 
 const HOUR_MS = 3_600_000;
@@ -19,12 +19,19 @@ export function parseParkHours(raw: string | undefined): ParkHours {
   return { ok: true, ms: hours * HOUR_MS };
 }
 
+// Same XDG rule as scripts/platform.mjs: an absolute XDG_DATA_HOME, else ~/.local/share (Linux); Application Support (macOS).
+function dataBase(env: Record<string, string | undefined>, home: string, platform: NodeJS.Platform): string {
+  if (platform !== 'linux') return join(home, 'Library', 'Application Support');
+  const xdg = env.XDG_DATA_HOME;
+  return xdg && isAbsolute(xdg) ? xdg : join(home, '.local', 'share');
+}
+
 /**
  * Where the statusline script saves rate limits: `AI_MONITOR_DATA_DIR`, else under Application Support.
  * Same rule as scripts/statusline.mjs; refuses a path under `<home>/.claude` (the monitor never writes there).
  */
-export function dataDir(env: Record<string, string | undefined>, home: string): string {
-  const dir = resolve(env.AI_MONITOR_DATA_DIR || join(home, 'Library', 'Application Support', 'ai-monitor', 'usage'));
+export function dataDir(env: Record<string, string | undefined>, home: string, platform: NodeJS.Platform = process.platform): string {
+  const dir = resolve(env.AI_MONITOR_DATA_DIR || join(dataBase(env, home, platform), 'ai-monitor', 'usage'));
   const claude = join(resolve(home), '.claude');
   if (dir === claude || dir.startsWith(claude + sep)) throw new Error(`ai-monitor: datakatalogen får inte ligga under ${claude}`);
   return dir;

@@ -1,9 +1,10 @@
 // The pure part of `npm run open`: which command to run and with which arguments (tested in test/scripts/open.test.ts).
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { appPaths } from './platform.mjs';
 
 /** Chrome's own profile for the monitor: extensions (e.g. Vimium) stay out and window placement is remembered apart. */
-export const defaultProfileDir = (home) => join(home, 'Library', 'Application Support', 'ai-monitor', 'chrome-profile');
+export const defaultProfileDir = (home, platform = process.platform) => appPaths({ platform, env: {}, home }).profileDir;
 
 const inside = (dir, parent) => {
   const rel = relative(parent, dir);
@@ -15,7 +16,7 @@ const inside = (dir, parent) => {
  * `?theme=` is only added when --theme is given, so each screen's remembered theme is used otherwise.
  * Throws on unknown options and on a profile dir under ~/.claude (or CLAUDE_HOME).
  */
-export function openCommand({ argv, env, home, cwd }) {
+export function openCommand({ argv, env, home, cwd, platform = process.platform }) {
   const { values } = parseArgs({
     args: argv,
     options: { theme: { type: 'string' }, sim: { type: 'string' }, 'profile-dir': { type: 'string' } },
@@ -28,7 +29,7 @@ export function openCommand({ argv, env, home, cwd }) {
   const url = `http://127.0.0.1:${port}/${q ? `?${q}` : ''}`;
 
   const raw = values['profile-dir'];
-  const profileDir = raw === undefined ? defaultProfileDir(home)
+  const profileDir = raw === undefined ? defaultProfileDir(home, platform)
     : resolve(cwd, raw === '~' || raw.startsWith('~/') ? join(home, raw.slice(1)) : raw);
   for (const claude of [join(home, '.claude'), env.CLAUDE_HOME].filter(Boolean)) {
     if (inside(profileDir, resolve(claude))) throw new Error(`the Chrome profile must not be under ${claude}: ${profileDir}`);

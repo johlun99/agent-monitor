@@ -341,7 +341,7 @@ const fakeLaunchctl = (printOut: string | undefined) => {
 
 describe('state paths and stop plan', () => {
   it('default to ~/Library, AI_MONITOR_STATE_DIR overrides both', () => {
-    expect(statePaths({ env: {}, home: '/h' })).toEqual({
+    expect(statePaths({ env: {}, home: '/h', platform: 'darwin' })).toEqual({
       stateDir: '/h/Library/Application Support/ai-monitor',
       pidFile: '/h/Library/Application Support/ai-monitor/server.pid',
       logFile: '/h/Library/Logs/ai-monitor/server.log',

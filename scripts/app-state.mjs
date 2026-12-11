@@ -1,17 +1,16 @@
 // Where the app keeps its log, and the launchd side of `npm run stop` (job state and the stop plan; the plan is pure
 // given an injected exec, tested in test/scripts/app-bundle.test.ts).
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { appPaths } from './platform.mjs';
 
 /**
- * AI_MONITOR_STATE_DIR (tests) puts the log in one directory; otherwise it follows macOS convention: log under
- * ~/Library/Logs/ai-monitor. pidFile is only the pid file that T13's launcher wrote (install-app removes it).
+ * AI_MONITOR_STATE_DIR (tests) puts the log in one directory; otherwise the platform's convention (see platform.mjs):
+ * ~/Library/Logs/ai-monitor on macOS, $XDG_STATE_HOME/ai-monitor on Linux. pidFile is only the pid file that T13's
+ * launcher wrote (install-app removes it).
  */
-export function statePaths({ env, home }) {
-  const override = env.AI_MONITOR_STATE_DIR;
-  if (override) return { stateDir: override, pidFile: join(override, 'server.pid'), logFile: join(override, 'server.log') };
-  const stateDir = join(home, 'Library', 'Application Support', 'ai-monitor');
-  return { stateDir, pidFile: join(stateDir, 'server.pid'), logFile: join(home, 'Library', 'Logs', 'ai-monitor', 'server.log') };
+export function statePaths({ env, home, platform = process.platform }) {
+  const { stateDir, pidFile, logFile } = appPaths({ platform, env, home });
+  return { stateDir, pidFile, logFile };
 }
 
 /** The real exec for launchctl and friends: (cmd, args) => { status, stdout, stderr }. Tests inject a fake instead. */

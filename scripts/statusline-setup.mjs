@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { appPaths } from './platform.mjs';
 
 const { values } = parseArgs({ options: { settings: { type: 'string' } } });
 const home = homedir();
@@ -34,7 +35,7 @@ if (current && typeof current === 'object' && current.statusLine !== undefined) 
 
 const command = `"${process.execPath}" "${script}"`;
 const snippet = { statusLine: { type: 'command', command } };
-const backupDir = join(home, 'Library', 'Application Support', 'ai-monitor', 'backup');
+const backupDir = appPaths({ platform: process.platform, env: process.env, home }).backupDir;
 // One node -e does guard, backup and write: it refuses if a statusLine appeared since this line was printed, and the
 // backup gets a unique timestamped name (COPYFILE_EXCL) so a repeated paste never replaces the original backup.
 const js = [

@@ -1,4 +1,4 @@
-export declare function statePaths(o: { env: Record<string, string | undefined>; home: string }): {
+export declare function statePaths(o: { env: Record<string, string | undefined>; home: string; platform?: NodeJS.Platform }): {
   stateDir: string;
   pidFile: string;
   logFile: string;

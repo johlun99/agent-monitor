@@ -67,7 +67,7 @@ describe('dataDir', () => {
   it('uses the override, the default, and refuses ~/.claude', async () => {
     const { dataDir } = await import('../../../src/server/config.js');
     expect(dataDir({ AI_MONITOR_DATA_DIR: '/tmp/x' }, '/Users/x')).toBe('/tmp/x');
-    expect(dataDir({}, '/Users/x')).toBe('/Users/x/Library/Application Support/ai-monitor/usage');
+    expect(dataDir({}, '/Users/x', 'darwin')).toBe('/Users/x/Library/Application Support/ai-monitor/usage');
     expect(() => dataDir({ AI_MONITOR_DATA_DIR: '/Users/x/.claude/usage' }, '/Users/x')).toThrow();
   });
 });
