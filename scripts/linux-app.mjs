@@ -97,7 +97,7 @@ fail() {
   exit 1
 }
 
-${findNodeBlock(`fail 'Node 22 hittades inte – kör \`nvm install 22\` och \`npm run install-app\` igen. Logg: '"$LOG_FILE"`, { mise: true })}
+${findNodeBlock(`fail 'Node 22 hittades inte – kör \`mise install node@22\` och \`npm run install-app\` igen. Logg: '"$LOG_FILE"`, { mise: true })}
 
 # A desktop launcher may get a minimal PATH: put Node (and its npm) first.
 PATH="$(dirname "$NODE"):$PATH"

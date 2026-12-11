@@ -177,6 +177,22 @@ describe('server wrapper with the linux options', () => {
     expect(w).toContain('mise where node@22');
     expect(spawnSync('bash', ['-n'], { input: w }).status).toBe(0);
   });
+
+  it('with mise: tells the user to install Node 22 with mise (not nvm) and names systemd, not launchd', () => {
+    const w = serverWrapperScript({ ...base, mise: true, logFile: '/tmp/l og' });
+    expect(w).toContain("fail 'Node 22 hittades inte – kör `mise install node@22` och `npm run install-app` igen.'");
+    expect(w).not.toContain('nvm install');
+    expect(w.split('\n')[1]).toContain('run by systemd (user unit)');
+    expect(w.split('\n')[1]).not.toContain('launchd');
+  });
+});
+
+describe('linux launcher: the Node 22 hint', () => {
+  it('names mise install node@22, not nvm, and keeps the log suffix', () => {
+    const script = linuxLauncherScript(LAUNCHER_OPTS);
+    expect(script).toContain("fail 'Node 22 hittades inte – kör `mise install node@22` och `npm run install-app` igen. Logg: '\"$LOG_FILE\"");
+    expect(script).not.toContain('nvm install');
+  });
 });
 
 describe('linux launcher script', () => {
