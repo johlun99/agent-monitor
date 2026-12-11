@@ -304,10 +304,10 @@ describe('LaunchAgent plist', () => {
   });
 
   it('escapes paths with &, <, > and spaces and å', () => {
-    if (!onMac) return; // needs plutil
     const weird = '/Users/x/A & B <c> å/Library/Logs/s.log';
     const xml = launchAgentPlist({ ...opts, repoDir: '/Users/x/R&D <x> å', logFile: weird, wrapperPath: '/Apps/A&B <i> å.app/ai-monitor-server' });
     expect(xml).toContain('A &amp; B &lt;c&gt; å');
+    if (!onMac) return; // the rest needs plutil
     const json = toJson(xml);
     expect(json.StandardOutPath).toBe(weird);
     expect(json.WorkingDirectory).toBe('/Users/x/R&D <x> å');
@@ -481,6 +481,11 @@ describe('installBundle and uninstallBundle', () => {
     expect(wrapper).toContain(shellQuote(REPO));
     expect(wrapper).toContain('exec "$NODE" dist/server/main.js');
 
+    // idempotent: a stray file from the old bundle is gone afterwards
+    await writeFile(join(app, 'Contents/stale.txt'), 'x');
+    await installBundle(opts(o));
+    await expect(stat(join(app, 'Contents/stale.txt'))).rejects.toThrow();
+
     if (!onMac) return; // the rest needs plutil
     const lint = spawnSync('plutil', ['-lint', o.plist], { encoding: 'utf8' });
     expect(lint.status, lint.stdout + lint.stderr).toBe(0);
@@ -490,11 +495,6 @@ describe('installBundle and uninstallBundle', () => {
       StandardOutPath: o.logFile, StandardErrorPath: o.logFile, EnvironmentVariables: { PORT: '4317', AI_MONITOR_LAUNCHD_LABEL: LABEL }, RunAtLoad: false,
     });
     expect(plist.KeepAlive).toBeUndefined();
-
-    // idempotent: a stray file from the old bundle is gone afterwards
-    await writeFile(join(app, 'Contents/stale.txt'), 'x');
-    await installBundle(opts(o));
-    await expect(stat(join(app, 'Contents/stale.txt'))).rejects.toThrow();
   });
 
   it('loads the job into launchd itself (macOS unloads a job that the app bootstrapped when the app quits), without stopping anything', async () => {
