@@ -45,4 +45,5 @@ export declare function uninstallLinuxApp(o: {
   log?: (m: string) => void;
   logFile: string;
   profileDir: string;
+  repoDir?: string;
 }): Promise<void>;

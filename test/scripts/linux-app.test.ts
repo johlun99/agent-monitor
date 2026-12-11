@@ -501,6 +501,20 @@ describe('installLinuxApp and uninstallLinuxApp', () => {
     expect(text).toContain(d.profileDir);
   });
 
+  it('uninstall removes only our own files from the data dir (e.g. --data-dir=~/.local keeps the real bin/)', async () => {
+    const d = await setup();
+    await installLinuxApp(opts(d, { exec: fakeExec().exec }));
+    await writeFile(join(d.dataDir, 'bin', 'other-tool'), 'mine');
+    await writeFile(join(d.dataDir, 'icon.svg'), '<svg>mine</svg>');
+    const logs: string[] = [];
+    await uninstallLinuxApp({ ...opts(d), exec: fakeExec().exec, log: (m: string) => logs.push(m), profileDir: d.profileDir });
+    expect(await readFile(join(d.dataDir, 'bin', 'other-tool'), 'utf8')).toBe('mine');
+    expect(existsSync(join(d.dataDir, 'bin', 'ai-monitor-launch'))).toBe(false);
+    expect(existsSync(join(d.dataDir, 'bin', 'ai-monitor-server'))).toBe(false);
+    expect(await readFile(join(d.dataDir, 'icon.svg'), 'utf8')).toBe('<svg>mine</svg>');
+    expect(logs.join('\n')).toContain(`kept ${join(d.dataDir, 'icon.svg')}`);
+  });
+
   it('uninstall works when nothing is installed', async () => {
     const d = await setup();
     const logs: string[] = [];

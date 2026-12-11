@@ -1,9 +1,9 @@
 // The Linux packaging: the systemd user unit for the server, the .desktop entry and the launcher it runs.
 // Pure string builders, so they can be unit-tested (test/scripts/linux-app.test.ts). The macOS launcher in
 // app-bundle.mjs is a separate builder on purpose: sharing code with it would risk the macOS text.
-import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { DEFAULT_LABEL, findNodeBlock, parseLabel, parsePort, serverWrapperScript, shellQuote } from './app-bundle.mjs';
+import { DEFAULT_LABEL, findNodeBlock, parseLabel, parsePort, repoDirFrom, serverWrapperScript, shellQuote } from './app-bundle.mjs';
 import { realExec } from './app-state.mjs';
 
 export const DESKTOP_FILE = 'ai-monitor.desktop';
@@ -278,12 +278,23 @@ export async function installLinuxApp({
   return desktopPath;
 }
 
+/** Reads a file, or undefined if it does not exist. */
+async function readIfExists(path) {
+  try { return await readFile(path, 'utf8'); } catch (e) {
+    if (e && e.code === 'ENOENT') return undefined;
+    throw e;
+  }
+}
+
 /**
  * Stops the server if it runs, then removes the unit, the .desktop entry, the launcher, the wrapper and the icon (only
  * files that are ours). Keeps the log, the Chrome profile and the usage data. Checks ownership before changing anything.
+ * The data dir may be shared (--data-dir=~/.local): only our two scripts leave bin/, bin/ itself only if it is then
+ * empty, and icon.svg only if it is still the repo's icon (repoDir).
  */
 export async function uninstallLinuxApp({
   dataDir, unitDir, applicationsDir, label = DEFAULT_LABEL, exec = realExec, log = () => {}, logFile, profileDir,
+  repoDir = repoDirFrom(import.meta.url),
 }) {
   if (!dataDir) throw new Error('--data-dir must not be empty');
   if (!unitDir) throw new Error('--unit-dir must not be empty');
@@ -301,8 +312,18 @@ export async function uninstallLinuxApp({
   }
   await rm(unitPath, { force: true });
   await rm(desktopPath, { force: true });
-  await rm(join(dataDir, 'bin'), { recursive: true, force: true });
-  await rm(join(dataDir, 'icon.svg'), { force: true });
+  const binDir = join(dataDir, 'bin');
+  await rm(join(binDir, 'ai-monitor-launch'), { force: true });
+  await rm(join(binDir, 'ai-monitor-server'), { force: true });
+  try { await rmdir(binDir); } catch (e) {
+    if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY' && e.code !== 'EEXIST')) throw e;
+  }
+  const iconPath = join(dataDir, 'icon.svg');
+  const icon = await readIfExists(iconPath);
+  if (icon !== undefined) {
+    if (icon === await readIfExists(join(repoDir, 'assets', 'icon.svg'))) await rm(iconPath, { force: true });
+    else log(`uninstall-app: kept ${iconPath}: it is not AI Monitor's icon`);
+  }
   const reload = exec('systemctl', ['--user', 'daemon-reload']);
   if (reload.status !== 0) log(`uninstall-app: could not run systemctl --user daemon-reload (${reload.stderr.trim() || `status ${reload.status}`})`);
   log(hadDesktop ? `uninstall-app: removed ${desktopPath}` : `uninstall-app: ${desktopPath} was not installed`);
