@@ -63,6 +63,44 @@ for instance) the app loads it at its next start and writes a line about it to t
   dirs with a test label, makes the poll hang on a FIFO and requires launchd to give the server a new pid that answers.
 - `npm run make-icon` re-renders `assets/icon.svg` with Chrome headless into `assets/AppIcon.icns` (PNGs in `shots/icon/`).
 
+## Linux (Omarchy)
+
+Needs Node 22, bash, curl, systemd (`systemctl --user`) and `notify-send`, plus a Chromium-based browser (`chromium`,
+`google-chrome-stable`, `google-chrome` or `brave`, first one found; `AI_MONITOR_BROWSER=<name or absolute path>` picks
+another). With mise, put Node 22 first on `PATH` for each command:
+
+```sh
+export PATH="$(mise where node@22)/bin:$PATH"
+npm i && npm run build && npm run install-app
+```
+
+- `npm run install-app` writes the launcher and the server wrapper, bakes in the repo, Node, port and label, and runs
+  `systemctl --user daemon-reload`. Options: `--data-dir=<dir>`, `--unit-dir=<dir>`, `--applications-dir=<dir>`,
+  `--label=<label>`, `--port=<n>`, `--claude-home=<dir>` (the last ones are for tests).
+- Start "AI Monitor" from the app launcher (the `.desktop` entry). If nothing answers on the port it starts the systemd
+  user unit, waits for the page and opens the window with `scripts/open.mjs`. The unit is not enabled: nothing starts
+  at login, only when you start the app. If the server is unhealthy or from an older build, the launcher restarts it.
+  A stalled poll makes the server ask systemd for a restart itself (`systemctl --user restart`).
+- `npm run stop` runs `systemctl --user stop` on the unit. `--unload` exists only on macOS.
+- `npm run uninstall-app` stops the unit and removes the unit, the `.desktop` entry, the launcher, the wrapper and the
+  icon (only files it wrote). It keeps the log, the Chrome profile and the usage data and prints their paths.
+- `npm run e2e-linux` is the real check (Linux, not part of `npm test`): it installs a test unit into
+  `$XDG_RUNTIME_DIR/systemd/user` (temp dirs for the rest), starts it through the launcher in dry-run mode, requires the
+  server to keep answering, makes the poll hang on a FIFO and requires systemd to give it a new `MainPID`, then cleans up.
+- `npm run make-icon`, `npm run e2e-app` and `npm run e2e-watchdog` run on macOS only.
+
+| What | macOS | Linux |
+|---|---|---|
+| Usage data | `~/Library/Application Support/ai-monitor/usage` | `$XDG_DATA_HOME/ai-monitor/usage` |
+| Chrome profile | `~/Library/Application Support/ai-monitor/chrome-profile` | `$XDG_DATA_HOME/ai-monitor/chrome-profile` |
+| Settings backup | `~/Library/Application Support/ai-monitor/backup` | `$XDG_DATA_HOME/ai-monitor/backup` |
+| Launcher and server script | inside `AI Monitor.app` | `$XDG_DATA_HOME/ai-monitor/bin/` |
+| Log | `~/Library/Logs/ai-monitor/server.log` | `$XDG_STATE_HOME/ai-monitor/server.log` |
+| Service | `~/Library/LaunchAgents/<label>.plist` | `$XDG_CONFIG_HOME/systemd/user/<label>.service` |
+| App shortcut | `~/Applications/AI Monitor.app` | `$XDG_DATA_HOME/applications/ai-monitor.desktop` |
+
+The XDG defaults are `~/.local/share`, `~/.local/state` and `~/.config`.
+
 ## Usage: statusraden
 
 `scripts/statusline.mjs` is a Claude Code `statusLine` command. On every refresh Claude Code sends the session JSON
@@ -73,7 +111,7 @@ saves the numbers for the usage view. It never throws, always exits 0 and uses o
 ready-to-paste `!` line that backs the file up to `~/Library/Application Support/ai-monitor/backup/` and adds the
 key. The script itself only reads that file; you run the line. If a `statusLine` already exists it warns instead.
 
-Data goes to `~/Library/Application Support/ai-monitor/usage/` (`AI_MONITOR_DATA_DIR` overrides it; never under
+Data goes to `~/Library/Application Support/ai-monitor/usage/` on macOS and `$XDG_DATA_HOME/ai-monitor/usage/` (default `~/.local/share/ai-monitor/usage/`) on Linux (`AI_MONITOR_DATA_DIR` overrides it; never under
 `~/.claude`): `latest.json` and `samples.jsonl` (a row only when a percentage changes; rows older than 8 days are pruned once the file grows past 256 KB).
 Nothing is sent anywhere. `AI_MONITOR_STATUSLINE_DEBUG_KEYS=1` also writes `stdin-keys.json`, the key paths of the
 input without values, to confirm the field names.
@@ -141,6 +179,6 @@ the server notices and restarts itself:
 
 - `PORT`: server port (default 4317).
 - `CLAUDE_HOME`: the Claude directory to read (default `~/.claude`).
-- `AI_MONITOR_DATA_DIR`: where the usage data lives (default `~/Library/Application Support/ai-monitor/usage/`; never under `~/.claude`).
+- `AI_MONITOR_DATA_DIR`: where the usage data lives (default `~/Library/Application Support/ai-monitor/usage/` on macOS, `$XDG_DATA_HOME/ai-monitor/usage/` on Linux; never under `~/.claude`).
 - `AI_MONITOR_PARK_HOURS`: hours of waiting before an agent counts as parked (default 8, decimals allowed).
 - `PERMISSION_HEURISTIC=1`: also treat a tool call left unanswered for 6 s as waiting for permission.

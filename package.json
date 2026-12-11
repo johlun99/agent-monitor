@@ -19,6 +19,7 @@
     "uninstall-app": "node scripts/uninstall-app.mjs",
     "e2e-app": "bash scripts/e2e-app.sh",
     "e2e-watchdog": "bash scripts/e2e-watchdog.sh",
+    "e2e-linux": "bash scripts/e2e-linux.sh",
     "stop": "node scripts/stop.mjs",
     "make-icon": "node scripts/make-icon.mjs",
     "statusline": "node scripts/statusline-setup.mjs"
