@@ -13,6 +13,7 @@ export declare function xdgDir(env: Record<string, string | undefined>, name: Xd
 export declare function appPaths(o: { platform: NodeJS.Platform; env: Record<string, string | undefined>; home: string }): AppPaths;
 export declare const BROWSERS: string[];
 export type Which = (name: string) => string | undefined;
-export declare function findBrowser(o: { env: Record<string, string | undefined>; which: Which }): string | undefined;
+export declare function realCanExec(path: string): boolean;
+export declare function findBrowser(o: { env: Record<string, string | undefined>; which: Which; canExec?: (path: string) => boolean }): string | undefined;
 export declare function realWhich(name: string): string | undefined;
-export declare function chromeBinary(o: { platform: NodeJS.Platform; env: Record<string, string | undefined>; which: Which }): string;
+export declare function chromeBinary(o: { platform: NodeJS.Platform; env: Record<string, string | undefined>; which: Which; canExec?: (path: string) => boolean }): string;

@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { BROWSERS, appPaths, chromeBinary, findBrowser, xdgDir } from '../../scripts/platform.mjs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BROWSERS, appPaths, chromeBinary, findBrowser, realWhich, xdgDir } from '../../scripts/platform.mjs';
 import { dataDir as scriptDataDir } from '../../scripts/statusline.mjs';
 import { dataDir as serverDataDir } from '../../src/server/config.js';
 
@@ -92,6 +95,27 @@ describe('browser lookup', () => {
   it('AI_MONITOR_BROWSER: absolute as is, relative via which', () => {
     expect(findBrowser({ env: { AI_MONITOR_BROWSER: '/opt/b/brave' }, which: only() })).toBe('/opt/b/brave');
     expect(findBrowser({ env: { AI_MONITOR_BROWSER: 'brave' }, which: only('brave') })).toBe('/usr/bin/brave');
+  });
+
+  it('AI_MONITOR_BROWSER that is not found throws a message naming the value', () => {
+    expect(() => findBrowser({ env: { AI_MONITOR_BROWSER: 'nope' }, which: only('chromium') })).toThrow('AI_MONITOR_BROWSER is set to "nope" but that is not an executable browser');
+    expect(() => chromeBinary({ platform: 'linux', env: { AI_MONITOR_BROWSER: 'nope' }, which: only('chromium') })).toThrow('AI_MONITOR_BROWSER is set to "nope" but that is not an executable browser');
+  });
+
+  it('an absolute AI_MONITOR_BROWSER must be executable (X_OK)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ai-monitor-browser-'));
+    try {
+      const plain = join(dir, 'plain');
+      const exe = join(dir, 'exe');
+      await writeFile(plain, '');
+      await writeFile(exe, '', { mode: 0o755 });
+      expect(() => findBrowser({ env: { AI_MONITOR_BROWSER: plain }, which: realWhich })).toThrow(`AI_MONITOR_BROWSER is set to "${plain}" but that is not an executable browser`);
+      expect(() => findBrowser({ env: { AI_MONITOR_BROWSER: join(dir, 'missing') }, which: realWhich })).toThrow('not an executable browser');
+      expect(findBrowser({ env: { AI_MONITOR_BROWSER: exe }, which: realWhich })).toBe(exe);
+      expect(() => findBrowser({ env: { AI_MONITOR_BROWSER: '/opt/b/brave' }, which: only(), canExec: () => false })).toThrow('not an executable browser');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('chromeBinary: darwin gives Chrome without calling which; linux throws when nothing is found', () => {

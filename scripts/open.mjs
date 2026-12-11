@@ -20,5 +20,9 @@ if (process.env.AI_MONITOR_DRY_OPEN === '1') {
   process.exit(0);
 }
 await mkdir(cmd.profileDir, { recursive: true });
-if (cmd.detached) spawn(cmd.command, cmd.args, { detached: true, stdio: 'ignore' }).unref();
+if (cmd.detached) {
+  spawn(cmd.command, cmd.args, { detached: true, stdio: 'ignore' })
+    .on('error', (e) => { console.error(`open: could not start ${cmd.command}: ${e.message}`); process.exit(1); })
+    .unref();
+}
 else spawn(cmd.command, cmd.args, { stdio: 'inherit' });

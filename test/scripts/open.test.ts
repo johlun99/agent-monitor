@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openCommand } from '../../scripts/open-args.mjs';
 
 const HOME = '/Users/x';
@@ -69,6 +72,24 @@ describe('npm run open on linux', () => {
 
   it('throws a hint about AI_MONITOR_BROWSER when no browser is found', () => {
     expect(() => lrun([], {}, () => undefined)).toThrow(/AI_MONITOR_BROWSER/);
+  });
+
+  it('a bad AI_MONITOR_BROWSER gives a message naming the value', () => {
+    expect(() => lrun([], { AI_MONITOR_BROWSER: 'no-such-browser' })).toThrow('AI_MONITOR_BROWSER is set to "no-such-browser" but that is not an executable browser');
+  });
+
+  it('an absolute AI_MONITOR_BROWSER that is not executable is refused (real X_OK check by default)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ai-monitor-open-'));
+    try {
+      const plain = join(dir, 'brave');
+      await writeFile(plain, '');
+      const r = () => openCommand({ argv: [], env: { AI_MONITOR_BROWSER: plain }, home: LHOME, cwd: '/home/x/r', platform: 'linux' });
+      expect(r).toThrow(`AI_MONITOR_BROWSER is set to "${plain}" but that is not an executable browser`);
+      await chmod(plain, 0o755);
+      expect(r().command).toBe(plain);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('never puts the profile under ~/.claude', () => {

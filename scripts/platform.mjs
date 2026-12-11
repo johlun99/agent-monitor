@@ -55,10 +55,29 @@ export const BROWSERS = ['chromium', 'google-chrome-stable', 'google-chrome', 'b
 
 const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-/** The browser to use on Linux: AI_MONITOR_BROWSER (looked up on PATH unless absolute), else the first of BROWSERS found. */
-export function findBrowser({ env, which }) {
+/** Whether `path` is executable by this process (X_OK). */
+export function realCanExec(path) {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The browser to use on Linux: AI_MONITOR_BROWSER (looked up on PATH unless absolute, an absolute one must pass
+ * canExec), else the first of BROWSERS found. Throws when AI_MONITOR_BROWSER is set but not usable: silently falling
+ * back to another browser would hide the typo. canExec defaults to the real X_OK check with the real `which`, and to
+ * "yes" with a fake one, so unit tests with a fake `which` never look at the disk.
+ */
+export function findBrowser({ env, which, canExec = which === realWhich ? realCanExec : () => true }) {
   const chosen = env.AI_MONITOR_BROWSER;
-  if (chosen) return isAbsolute(chosen) ? chosen : which(chosen);
+  if (chosen) {
+    const found = isAbsolute(chosen) ? (canExec(chosen) ? chosen : undefined) : which(chosen);
+    if (!found) throw new Error(`AI_MONITOR_BROWSER is set to "${chosen}" but that is not an executable browser`);
+    return found;
+  }
   for (const name of BROWSERS) {
     const found = which(name);
     if (found) return found;
@@ -82,9 +101,9 @@ export function realWhich(name) {
 }
 
 /** The browser executable for the screenshot and smoke scripts. */
-export function chromeBinary({ platform, env, which }) {
+export function chromeBinary({ platform, env, which, canExec }) {
   if (platform === 'darwin') return MAC_CHROME;
-  const found = findBrowser({ env, which });
+  const found = findBrowser({ env, which, canExec });
   if (!found) throw new Error(`no Chromium-based browser found (tried ${BROWSERS.join(', ')}); set AI_MONITOR_BROWSER`);
   return found;
 }
