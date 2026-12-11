@@ -70,7 +70,7 @@ describe('stall handler', () => {
 
   it('asks systemd --user to restart the unit with --no-block (so the process does not wait for systemd to stop it) and does not exit itself', () => {
     const spawn = vi.fn(() => ({ status: 0, error: undefined }));
-    const { onStall, exit } = make({ AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, spawn);
+    const { onStall, lines, exit } = make({ AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, spawn);
     onStall();
     expect(spawn).toHaveBeenCalledWith(
       'systemctl',
@@ -78,6 +78,7 @@ describe('stall handler', () => {
       expect.objectContaining({ timeout: 10_000 }),
     );
     expect(exit).not.toHaveBeenCalled();
+    expect(lines.at(-1)).toBe('watchdog: systemd startar om local.ai-monitor.test-x.service.');
   });
 
   it('uses launchctl, not systemctl, when both the label and the unit are set', () => {

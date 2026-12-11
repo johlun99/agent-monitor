@@ -68,6 +68,7 @@ export function createStallHandler(o: StallHandlerOptions): () => void {
         return void o.exit(1);
       }
       // systemd now stops the unit and starts it again; the shutdown handler does the rest.
+      o.log(`watchdog: systemd startar om ${unit}.`);
       return;
     }
     o.log('watchdog: varken AI_MONITOR_LAUNCHD_LABEL eller AI_MONITOR_SYSTEMD_UNIT är satt, kan inte be om omstart. Avslutar (status 1).');

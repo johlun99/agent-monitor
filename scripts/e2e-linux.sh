@@ -90,9 +90,9 @@ echo "$(ts) +$((SECONDS - START)) s: MainPID now ${PID2:-unchanged}"
 check "MainPID changed within 60 s" "$([[ -n "$PID2" ]] && echo changed || echo unchanged)" changed
 check "/ answers 200 with the new MainPID ($PID1 -> ${PID2:-none})" "$([[ -n "$PID2" && "$(prop MainPID)" == "$PID2" ]] && page)" 200
 check "the log has the watchdog stall line" "$(grep -c 'watchdog: ingen pollning har blivit klar på över' "$LOG")" 1
-# systemd's stop also SIGTERMs the `systemctl --no-block restart` child (same cgroup): the server must log that as the
-# expected interruption, never as a failure.
-check "the log has the watchdog's systemd restart line" "$([[ "$(grep -cF "watchdog: systemd startar om $UNIT (systemctl avbröts av stoppet, väntat)." "$LOG")" -ge 1 ]] && echo yes || echo no)" yes
+# systemd's stop may SIGTERM the `systemctl --no-block restart` child (same cgroup) before it exits: either way the server
+# logs a "systemd startar om" line (with or without the expected-interruption note), never a failure.
+check "the log has the watchdog's systemd restart line" "$([[ "$(grep -cF "watchdog: systemd startar om $UNIT" "$LOG")" -ge 1 ]] && echo yes || echo no)" yes
 check "the log has no 'misslyckades' after the stall" "$(sed -n '/watchdog: ingen pollning har blivit klar på över/,$p' "$LOG" | grep -c misslyckades)" 0
 # The new server's first poll blocks on the FIFO too (and a server that never polled exits 1 instead of restarting again),
 # so keep opening the FIFO for writing until the new server is ready, then remove it.
