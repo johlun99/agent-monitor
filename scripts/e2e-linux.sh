@@ -6,7 +6,7 @@
 # test/fixtures/claude-home. Then it
 #   1. runs the launcher with AI_MONITOR_DRY_OPEN=1 (nothing opens): status 0, and GET / keeps answering 200 for 10 s,
 #   2. makes the poll hang on a FIFO (sessions/stall.json): within 60 s the unit must get a new MainPID that answers on /,
-#      and the log must show the watchdog's stall line and its `systemctl --user restart` line,
+#      and the log must show the watchdog's stall line and its systemd restart line, and no "misslyckades" after the stall,
 #   3. cleans up in a trap: uninstall-app, daemon-reload, temp dirs; the unit must end up as LoadState=not-found.
 # Hard limits: the label must start with local.ai-monitor.e2e- (the real label is refused), port 4317 is refused, nothing
 # under ~/.claude, ~/.config, ~/.local is touched. Run with Node 22 first on PATH.
@@ -90,9 +90,10 @@ echo "$(ts) +$((SECONDS - START)) s: MainPID now ${PID2:-unchanged}"
 check "MainPID changed within 60 s" "$([[ -n "$PID2" ]] && echo changed || echo unchanged)" changed
 check "/ answers 200 with the new MainPID ($PID1 -> ${PID2:-none})" "$([[ -n "$PID2" && "$(prop MainPID)" == "$PID2" ]] && page)" 200
 check "the log has the watchdog stall line" "$(grep -c 'watchdog: ingen pollning har blivit klar på över' "$LOG")" 1
-# Note: systemd's stop also SIGTERMs the `systemctl --no-block restart` child (same cgroup), so the server may log it as
-# "misslyckades (status null)" and exit 1 itself: harmless, the restart is already queued. Only require the mention.
-check "the log mentions 'systemctl --user restart'" "$([[ "$(grep -c 'systemctl --user restart' "$LOG")" -ge 1 ]] && echo yes || echo no)" yes
+# systemd's stop also SIGTERMs the `systemctl --no-block restart` child (same cgroup): the server must log that as the
+# expected interruption, never as a failure.
+check "the log has the watchdog's systemd restart line" "$([[ "$(grep -cF "watchdog: systemd startar om $UNIT (systemctl avbröts av stoppet, väntat)." "$LOG")" -ge 1 ]] && echo yes || echo no)" yes
+check "the log has no 'misslyckades' after the stall" "$(sed -n '/watchdog: ingen pollning har blivit klar på över/,$p' "$LOG" | grep -c misslyckades)" 0
 # The new server's first poll blocks on the FIFO too (and a server that never polled exits 1 instead of restarting again),
 # so keep opening the FIFO for writing until the new server is ready, then remove it.
 ( while :; do : > "$FIFO" 2>/dev/null || break; sleep 0.05; done ) &

@@ -99,6 +99,23 @@ describe('stall handler', () => {
     }
   });
 
+  it('treats a systemctl killed by the stop of its own unit (signal, no error) as a queued restart: no exit, one expected line', () => {
+    const spawn = vi.fn(() => ({ status: null, signal: 'SIGTERM', error: undefined, stderr: '' }));
+    const { onStall, lines, exit } = make({ AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, spawn);
+    onStall();
+    expect(exit).not.toHaveBeenCalled();
+    expect(lines.at(-1)).toBe('watchdog: systemd startar om local.ai-monitor.test-x.service (systemctl avbröts av stoppet, väntat).');
+    expect(lines.join('\n')).not.toContain('misslyckades');
+  });
+
+  it('a systemctl timeout (error and signal) still exits 1', () => {
+    const spawn = vi.fn(() => ({ status: null, signal: 'SIGTERM', error: new Error('spawnSync systemctl ETIMEDOUT') }));
+    const { onStall, lines, exit } = make({ AI_MONITOR_SYSTEMD_UNIT: 'local.ai-monitor.test-x.service' }, spawn);
+    onStall();
+    expect(lines.at(-1)).toMatch(/misslyckades.*ETIMEDOUT/);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
   it('exits 1 with the Swedish reason when neither the label nor the unit is set (no spawn)', () => {
     const spawn = vi.fn();
     const { onStall, lines, exit } = make({}, spawn);

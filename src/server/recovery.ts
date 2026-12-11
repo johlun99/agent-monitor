@@ -56,6 +56,12 @@ export function createStallHandler(o: StallHandlerOptions): () => void {
     const unit = o.env.AI_MONITOR_SYSTEMD_UNIT;
     if (unit) {
       const r = o.spawn('systemctl', ['--user', '--no-block', 'restart', unit], { timeout: 10_000, encoding: 'utf8' });
+      // systemctl runs in this unit's cgroup, so the stop it queued can SIGTERM it before it exits: a signal without an
+      // error means the restart job was queued (a timeout always sets r.error, ETIMEDOUT).
+      if (r.signal && !r.error) {
+        o.log(`watchdog: systemd startar om ${unit} (systemctl avbröts av stoppet, väntat).`);
+        return;
+      }
       if (r.error || r.status !== 0) {
         const why = r.error?.message ?? (String(r.stderr ?? '').trim() || `status ${r.status}`);
         o.log(`watchdog: systemctl --user restart ${unit} misslyckades (${why}). Avslutar (status 1).`);
