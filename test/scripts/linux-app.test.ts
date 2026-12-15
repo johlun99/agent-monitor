@@ -504,6 +504,7 @@ describe('installLinuxApp and uninstallLinuxApp', () => {
       [{ dataDir: join(claude, 'share', 'ai-monitor') }, `the data dir must not be under ${claude}`],
       [{ unitDir: join(claude, 'systemd', 'user') }, `the unit dir must not be under ${claude}`],
       [{ applicationsDir: claude }, `the applications dir must not be under ${claude}`],
+      [{ dataDir: join(claude, '..x', 'ai-monitor') }, `the data dir must not be under ${claude}`],
       [{ logFile: join(claude, 'state', 'server.log') }, `the log must not be under ${claude}`],
       [{ dataDir: join(ch, 'ai-monitor'), claudeHome: ch }, `the data dir must not be under ${ch}`],
     ];

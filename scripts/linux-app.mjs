@@ -3,7 +3,7 @@
 // app-bundle.mjs is a separate builder on purpose: sharing code with it would risk the macOS text.
 import { chmod, copyFile, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_LABEL, findNodeBlock, parseLabel, parsePort, repoDirFrom, serverWrapperScript, shellQuote } from './app-bundle.mjs';
 import { realExec } from './app-state.mjs';
 import { appPaths } from './platform.mjs';
@@ -229,7 +229,8 @@ async function checkOurFile(path) {
 /** Whether dir is parent itself or somewhere below it. */
 const inside = (dir, parent) => {
   const rel = relative(resolve(parent), resolve(dir));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  // '..' or '../…' leaves parent; a child named '..x' does not
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
 
 /**
