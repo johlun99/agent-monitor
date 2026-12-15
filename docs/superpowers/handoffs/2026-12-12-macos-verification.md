@@ -56,13 +56,13 @@ origin har Johan inte pushat än. Stoppa då och säg det.
 
 ### 1. Snapshoten är orörd (DoD 4)
 ```bash
-git log --oneline 6f58ab0..HEAD -- test/scripts/__snapshots__   # förväntat: ingen rad
-git diff 6f58ab0..HEAD -- test/scripts/darwin-golden.test.ts     # läs: bara de väntade ändringarna nedan
+git log --oneline 216f838..HEAD -- test/scripts/__snapshots__   # förväntat: ingen rad
+git diff 216f838..HEAD -- test/scripts/darwin-golden.test.ts     # läs: bara de väntade ändringarna nedan
 CI=1 npx vitest run test/scripts/darwin-golden.test.ts          # CI=1: Vitest skriver inga nya snapshots
 ```
 Förväntat:
-- Inga commits efter `6f58ab0` rör snapshotkatalogen.
-- Golden-testfilen har bara de här ändringarna sedan `6f58ab0`:
+- Inga commits efter `216f838` rör snapshotkatalogen.
+- Golden-testfilen har bara de här ändringarna sedan `216f838`:
   - anropen fick `platform: 'darwin'` eller `'darwin'` som argument;
   - importen av `src/server/config` slutar på `.js` i stället för `.ts`;
   - openCommand-testet jämför bara de fyra fält som fanns i den ursprungliga snapshoten (`command`, `args`, `url`,

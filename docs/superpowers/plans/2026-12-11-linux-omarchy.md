@@ -17,7 +17,7 @@ utan att något ändras på macOS.
 
 **Spec:** `docs/superpowers/specs/2026-12-11-linux-omarchy-design.md`.
 
-**Bas:** `master` (3969f3e). Gren: `feat/linux-omarchy`.
+**Bas:** `master` (855dc7c). Gren: `feat/linux-omarchy`.
 
 **Köra tester på Omarchy:** `mise exec node@22` lägger inte Node 22 först på PATH, eftersom Omarchys command-wrappers
 står före. Använd därför:
