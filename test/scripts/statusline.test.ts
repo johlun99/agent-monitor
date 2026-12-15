@@ -3,7 +3,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { appPaths } from '../../scripts/platform.mjs';
 import { parseRateLimits, formatStatusLine, writeUsage, dataDir } from '../../scripts/statusline.mjs';
 
 const SCRIPT = resolve(__dirname, '../../scripts/statusline.mjs');
@@ -189,7 +188,10 @@ describe('fix round 1', () => {
     };
     const paste = (line: string) => spawnSync('bash', ['-c', line], { encoding: 'utf8', env: { ...process.env, HOME: home(), XDG_DATA_HOME: '' } });
     const backups = () => {
-      const dir = appPaths({ platform: process.platform, env: {}, home: home() }).backupDir;
+      // Literal paths, not appPaths: this pins where the pasted line really puts the backup on each platform.
+      const dir = process.platform === 'linux'
+        ? join(home(), '.local', 'share', 'ai-monitor', 'backup')
+        : join(home(), 'Library', 'Application Support', 'ai-monitor', 'backup');
       return existsSync(dir) ? readdirSync(dir).sort().map((f) => readFileSync(join(dir, f), 'utf8')) : [];
     };
 

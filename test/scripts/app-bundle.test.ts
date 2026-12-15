@@ -274,8 +274,7 @@ describe('LaunchAgent plist', () => {
     return JSON.parse(r.stdout) as Record<string, unknown>;
   };
 
-  it('has the keys and values from the brief, RunAtLoad false and no KeepAlive', () => {
-    if (!onMac) return; // needs plutil
+  it.runIf(onMac)('has the keys and values from the brief, RunAtLoad false and no KeepAlive', () => {
     const xml = launchAgentPlist(opts);
     expect(toJson(xml)).toEqual({
       Label: LABEL,
@@ -303,19 +302,18 @@ describe('LaunchAgent plist', () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
   });
 
-  it('escapes paths with &, <, > and spaces and å', () => {
+  it('escapes paths with &, <, > and spaces and å', ({ skip }) => {
     const weird = '/Users/x/A & B <c> å/Library/Logs/s.log';
     const xml = launchAgentPlist({ ...opts, repoDir: '/Users/x/R&D <x> å', logFile: weird, wrapperPath: '/Apps/A&B <i> å.app/ai-monitor-server' });
     expect(xml).toContain('A &amp; B &lt;c&gt; å');
-    if (!onMac) return; // the rest needs plutil
+    skip(!onMac, 'the rest needs plutil');
     const json = toJson(xml);
     expect(json.StandardOutPath).toBe(weird);
     expect(json.WorkingDirectory).toBe('/Users/x/R&D <x> å');
     expect(json.ProgramArguments).toEqual(['/bin/bash', '/Apps/A&B <i> å.app/ai-monitor-server']);
   });
 
-  it('can carry CLAUDE_HOME for a test install, and nothing else but PORT', () => {
-    if (!onMac) return; // needs plutil
+  it.runIf(onMac)('can carry CLAUDE_HOME for a test install, and nothing else but PORT', () => {
     const json = toJson(launchAgentPlist({ ...opts, claudeHome: '/tmp/ch' }));
     expect(json.EnvironmentVariables).toEqual({ PORT: '4317', AI_MONITOR_LAUNCHD_LABEL: LABEL, CLAUDE_HOME: '/tmp/ch' });
   });
@@ -463,7 +461,7 @@ describe('installBundle and uninstallBundle', () => {
     return { bin, calls: async () => (await readFile(record, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean) };
   };
 
-  it('writes the bundle (launcher and server wrapper both 755) and the LaunchAgent plist, and replaces an existing bundle', async () => {
+  it('writes the bundle (launcher and server wrapper both 755) and the LaunchAgent plist, and replaces an existing bundle', async ({ skip }) => {
     const o = await setup();
     const app = await installBundle(opts(o));
     expect(app).toBe(join(o.dest, BUNDLE_NAME));
@@ -486,7 +484,7 @@ describe('installBundle and uninstallBundle', () => {
     await installBundle(opts(o));
     await expect(stat(join(app, 'Contents/stale.txt'))).rejects.toThrow();
 
-    if (!onMac) return; // the rest needs plutil
+    skip(!onMac, 'the rest needs plutil');
     const lint = spawnSync('plutil', ['-lint', o.plist], { encoding: 'utf8' });
     expect(lint.status, lint.stdout + lint.stderr).toBe(0);
     const plist = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', o.plist], { encoding: 'utf8' }).stdout);
@@ -530,11 +528,11 @@ describe('installBundle and uninstallBundle', () => {
     await expect(stat(legacyPidFile)).rejects.toThrow();
   });
 
-  it('bakes the port and an optional CLAUDE_HOME consistently into launcher and plist', async () => {
+  it('bakes the port and an optional CLAUDE_HOME consistently into launcher and plist', async ({ skip }) => {
     const o = await setup();
     const app = await installBundle({ ...opts(o), port: 52111, claudeHome: '/tmp/ch' });
     expect(await readFile(join(app, 'Contents/MacOS/ai-monitor'), 'utf8')).toMatch(/^PORT=52111$/m);
-    if (!onMac) return; // the rest needs plutil
+    skip(!onMac, 'the rest needs plutil');
     const plist = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', o.plist], { encoding: 'utf8' }).stdout);
     expect(plist.EnvironmentVariables).toEqual({ PORT: '52111', AI_MONITOR_LAUNCHD_LABEL: LABEL, CLAUDE_HOME: '/tmp/ch' });
   });

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { infoPlist, launcherScript, serverWrapperScript, launchAgentPlist } from '../../scripts/app-bundle.mjs';
 import { statePaths } from '../../scripts/app-state.mjs';
 import { defaultProfileDir, openCommand } from '../../scripts/open-args.mjs';
+import { appPaths, chromeBinary } from '../../scripts/platform.mjs';
 import { dataDir as scriptDataDir } from '../../scripts/statusline.mjs';
 import { dataDir as serverDataDir } from '../../src/server/config.js';
 
@@ -28,4 +29,43 @@ describe('darwin golden output', () => {
   });
   it('dataDir from scripts/statusline.mjs', () => { expect(scriptDataDir({}, '/Users/x', 'darwin')).toMatchSnapshot(); });
   it('dataDir from src/server/config.ts', () => { expect(serverDataDir({}, '/Users/x', 'darwin')).toMatchSnapshot(); });
+});
+
+// The same values with the overrides and the Linux-only variables set. The literals are what master's code returns
+// for the same input (master hard-coded the backup dir and the Chrome path); XDG_* and AI_MONITOR_BROWSER change
+// nothing on macOS. Literals rather than snapshots, so the frozen snapshot file above stays untouched.
+const HOME = '/Users/x';
+const SUPPORT = '/Users/x/Library/Application Support/ai-monitor';
+const XDG = { XDG_DATA_HOME: '/xdg/data', XDG_STATE_HOME: '/xdg/state', XDG_CONFIG_HOME: '/xdg/config' };
+const ENV = { ...XDG, AI_MONITOR_STATE_DIR: '/tmp/s', AI_MONITOR_DATA_DIR: '/tmp/u', AI_MONITOR_BROWSER: '/opt/b/brave' };
+
+describe('darwin golden values with env set', () => {
+  it('statePaths follows AI_MONITOR_STATE_DIR and ignores XDG', () => {
+    expect(statePaths({ env: ENV, home: HOME, platform: 'darwin' }))
+      .toEqual({ stateDir: '/tmp/s', pidFile: '/tmp/s/server.pid', logFile: '/tmp/s/server.log' });
+    expect(statePaths({ env: XDG, home: HOME, platform: 'darwin' }))
+      .toEqual({ stateDir: SUPPORT, pidFile: `${SUPPORT}/server.pid`, logFile: '/Users/x/Library/Logs/ai-monitor/server.log' });
+  });
+
+  it('both dataDir functions follow AI_MONITOR_DATA_DIR and ignore XDG', () => {
+    for (const dataDir of [scriptDataDir, serverDataDir]) {
+      expect(dataDir(ENV, HOME, 'darwin')).toBe('/tmp/u');
+      expect(dataDir(XDG, HOME, 'darwin')).toBe(`${SUPPORT}/usage`);
+    }
+  });
+
+  it('the Chrome profile and the settings backup stay under Application Support', () => {
+    expect(defaultProfileDir(HOME, 'darwin', ENV)).toBe(`${SUPPORT}/chrome-profile`);
+    expect(appPaths({ platform: 'darwin', env: ENV, home: HOME }).backupDir).toBe(`${SUPPORT}/backup`);
+  });
+
+  it('openCommand gives the same command with the env set as without', () => {
+    const open = (env: Record<string, string>) => openCommand({ argv: ['--theme=reef'], env, home: HOME, cwd: '/Users/x/r', platform: 'darwin' });
+    expect(open(ENV)).toEqual(open({}));
+  });
+
+  it('chromeBinary is the fixed Chrome path for shots and smoke (AI_MONITOR_BROWSER is Linux only)', () => {
+    expect(chromeBinary({ platform: 'darwin', env: ENV, which: () => undefined }))
+      .toBe('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+  });
 });
