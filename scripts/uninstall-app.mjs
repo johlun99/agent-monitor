@@ -36,7 +36,7 @@ if (process.platform === 'linux') {
       applicationsDir: resolve(values['applications-dir'] ?? join(xdgDir(process.env, 'XDG_DATA_HOME', home), 'applications')),
       label: values.label ?? DEFAULT_LABEL,
       logFile: paths.logFile,
-      profileDir: defaultProfileDir(home, 'linux'),
+      profileDir: paths.profileDir,
       usageDir: paths.usageDir,
       log: (m) => console.log(m),
     });

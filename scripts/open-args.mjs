@@ -3,8 +3,12 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { appPaths, chromeBinary, realWhich } from './platform.mjs';
 
-/** Chrome's own profile for the monitor: extensions (e.g. Vimium) stay out and window placement is remembered apart. */
-export const defaultProfileDir = (home, platform = process.platform) => appPaths({ platform, env: {}, home }).profileDir;
+/**
+ * Chrome's own profile for the monitor: extensions (e.g. Vimium) stay out and window placement is remembered apart.
+ * env only matters on Linux (XDG_DATA_HOME); the macOS profile is always under ~/Library/Application Support.
+ */
+export const defaultProfileDir = (home, platform = process.platform, env = {}) =>
+  appPaths({ platform, env, home }).profileDir;
 
 const inside = (dir, parent) => {
   const rel = relative(parent, dir);
@@ -30,7 +34,7 @@ export function openCommand({ argv, env, home, cwd, platform = process.platform,
   const url = `http://127.0.0.1:${port}/${q ? `?${q}` : ''}`;
 
   const raw = values['profile-dir'];
-  const profileDir = raw === undefined ? defaultProfileDir(home, platform)
+  const profileDir = raw === undefined ? defaultProfileDir(home, platform, env)
     : resolve(cwd, raw === '~' || raw.startsWith('~/') ? join(home, raw.slice(1)) : raw);
   for (const claude of [join(home, '.claude'), env.CLAUDE_HOME].filter(Boolean)) {
     if (inside(profileDir, resolve(claude))) throw new Error(`the Chrome profile must not be under ${claude}: ${profileDir}`);

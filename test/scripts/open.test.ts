@@ -96,7 +96,16 @@ describe('npm run open on linux', () => {
     expect(() => lrun(['--profile-dir=/home/x/.claude/chrome'])).toThrow(/\.claude/);
   });
 
+  it('the default profile follows XDG_DATA_HOME like the other data paths (a relative one is ignored)', () => {
+    expect(lrun([], { XDG_DATA_HOME: '/data/xdg' }).profileDir).toBe('/data/xdg/ai-monitor/chrome-profile');
+    expect(lrun([], { XDG_DATA_HOME: 'rel/xdg' }).profileDir).toBe('/home/x/.local/share/ai-monitor/chrome-profile');
+  });
+
   it('macOS is not detached', () => {
     expect(run([]).detached).toBe(false);
+  });
+
+  it('XDG_DATA_HOME does not move the macOS profile', () => {
+    expect(run([], { XDG_DATA_HOME: '/data/xdg' }).profileDir).toBe(PROFILE);
   });
 });
