@@ -3,7 +3,7 @@
 // app-bundle.mjs is a separate builder on purpose: sharing code with it would risk the macOS text.
 import { chmod, copyFile, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DEFAULT_LABEL, findNodeBlock, parseLabel, parsePort, repoDirFrom, serverWrapperScript, shellQuote } from './app-bundle.mjs';
 import { realExec } from './app-state.mjs';
 import { appPaths } from './platform.mjs';
@@ -226,13 +226,20 @@ async function checkOurFile(path) {
   return true;
 }
 
+/** Whether dir is parent itself or somewhere below it. */
+const inside = (dir, parent) => {
+  const rel = relative(resolve(parent), resolve(dir));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+};
+
 /**
  * Installs the launcher, the server wrapper, the icon, the systemd user unit and the .desktop entry. Everything is
  * generated and the existing files checked before anything on disk changes. Returns the path of the .desktop file.
+ * Refuses targets under ~/.claude or claudeHome (an XDG variable pointing there would otherwise put files there).
  */
 export async function installLinuxApp({
   repoDir, nodePath, nodeVersion = process.version, dataDir, unitDir, applicationsDir, label = DEFAULT_LABEL, port = 4317,
-  logFile, claudeHome, exec = realExec, log = () => {},
+  logFile, claudeHome, home = homedir(), exec = realExec, log = () => {},
 }) {
   if (!/^v22\./.test(nodeVersion)) {
     throw new Error(`the app needs Node 22 but this is ${nodeVersion}: run it with Node 22 first on PATH, e.g. PATH="$(mise where node@22)/bin:$PATH" npm run install-app`);
@@ -240,6 +247,14 @@ export async function installLinuxApp({
   if (!dataDir) throw new Error('--data-dir must not be empty');
   if (!unitDir) throw new Error('--unit-dir must not be empty');
   if (!applicationsDir) throw new Error('--applications-dir must not be empty');
+  const targets = [
+    ['the data dir', dataDir], ['the unit dir', unitDir], ['the applications dir', applicationsDir], ['the log', logFile],
+  ];
+  for (const claude of [join(home, '.claude'), claudeHome].filter(Boolean)) {
+    for (const [what, path] of targets) {
+      if (path && inside(path, claude)) throw new Error(`${what} must not be under ${claude}: ${path}`);
+    }
+  }
   const unit = unitName(label);
   const binDir = join(dataDir, 'bin');
   const launcherPath = join(binDir, 'ai-monitor-launch');

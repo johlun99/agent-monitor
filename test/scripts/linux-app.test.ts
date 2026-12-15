@@ -495,6 +495,30 @@ describe('installLinuxApp and uninstallLinuxApp', () => {
     expect(existsSync(d.dataDir)).toBe(false);
   });
 
+  it('refuses to put anything under ~/.claude or the given CLAUDE_HOME, before it touches anything', async () => {
+    const d = await setup();
+    const home = join(d.root, 'home');
+    const claude = join(home, '.claude');
+    const ch = join(d.root, 'ch');
+    const cases: [object, string][] = [
+      [{ dataDir: join(claude, 'share', 'ai-monitor') }, `the data dir must not be under ${claude}`],
+      [{ unitDir: join(claude, 'systemd', 'user') }, `the unit dir must not be under ${claude}`],
+      [{ applicationsDir: claude }, `the applications dir must not be under ${claude}`],
+      [{ logFile: join(claude, 'state', 'server.log') }, `the log must not be under ${claude}`],
+      [{ dataDir: join(ch, 'ai-monitor'), claudeHome: ch }, `the data dir must not be under ${ch}`],
+    ];
+    for (const [extra, message] of cases) {
+      const f = fakeExec();
+      await expect(installLinuxApp(opts(d, { exec: f.exec, home, ...extra }))).rejects.toThrow(message);
+      expect(f.calls).toEqual([]);
+    }
+    expect(existsSync(home)).toBe(false);
+    expect(existsSync(d.dataDir)).toBe(false);
+    // a sibling that only starts with ".claude" is fine
+    await installLinuxApp(opts(d, { exec: fakeExec().exec, home, dataDir: join(home, '.claude-old', 'ai-monitor') }));
+    expect(existsSync(join(home, '.claude-old', 'ai-monitor', 'bin', 'ai-monitor-launch'))).toBe(true);
+  });
+
   it('uninstall removes the five files, keeps the log and the profile and names both', async () => {
     const d = await setup();
     await installLinuxApp(opts(d, { exec: fakeExec().exec }));

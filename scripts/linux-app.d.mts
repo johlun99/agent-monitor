@@ -33,6 +33,8 @@ export declare function installLinuxApp(o: {
   port?: number | string;
   logFile: string;
   claudeHome?: string;
+  /** Defaults to os.homedir(); nothing may be installed under <home>/.claude. */
+  home?: string;
   exec?: Exec;
   log?: (m: string) => void;
 }): Promise<string>;
