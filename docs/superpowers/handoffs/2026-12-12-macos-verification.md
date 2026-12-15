@@ -43,16 +43,34 @@
 ## Steg
 
 ### 0. Förberedelse
+**Historiken är omskriven (2026-12-15).** Alla commits fick nya hashar när författarnamnet byttes. Innehållet är
+detsamma. Den gamla och den nya historiken har ingen gemensam commit, så en klon med den gamla historiken kan inte
+göra `git pull`. Slå aldrig ihop dem: ingen merge, ingen rebase och ingen `--allow-unrelated-histories`. Då kommer
+det gamla namnet tillbaka.
+
 ```bash
 cd <checkouten av agent-monitor på Macen>
 git fetch origin
 git status                      # ren arbetskatalog? annars: fråga Johan innan du gör något
-git switch feat/linux-omarchy && git pull --ff-only
+git merge-base --is-ancestor 216f838 origin/feat/linux-omarchy && echo "origin: ny historik"
+git switch feat/linux-omarchy
+git merge-base --is-ancestor 216f838 HEAD && echo "lokalt: ny historik"
+```
+- **Raden "origin: ny historik" saknas:** origin har den gamla historiken, eller saknar grenen. Johan har alltså inte
+  pushat än. Stoppa och säg det.
+- **Raden "lokalt: ny historik" saknas:** klonen har den gamla historiken.
+  - Kör `git log --oneline a09dcdb..HEAD`. `a09dcdb` var origins gamla huvud.
+  - Är listan tom, byt till den nya historiken med `git reset --hard origin/feat/linux-omarchy`. Gör samma sak för
+    `master`: `git switch master && git reset --hard origin/master && git switch feat/linux-omarchy`.
+  - Visar listan commits, så finns de bara i den här klonen. Stoppa och fråga Johan.
+
+Fortsätt sedan:
+```bash
+git pull --ff-only
 nvm use 22 && node --version    # v22.x
 npm ci
 ```
-Förväntat: grenens senaste commit är `docs: add a handoff for the macos verification` eller senare. Saknas grenen på
-origin har Johan inte pushat än. Stoppa då och säg det.
+Förväntat: grenens senaste commit är `docs: add a handoff for the macos verification` eller senare.
 
 ### 1. Snapshoten är orörd (DoD 4)
 ```bash
