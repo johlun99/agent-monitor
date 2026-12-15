@@ -107,6 +107,7 @@ Inga nya beroenden.
 - `--no-block` behövs: utan den skulle processen vänta i `spawnSync` på att systemd stoppar den, och SIGTERM-hanteraren
   kan inte köra under tiden.
 - Etiketten för launchd går före, och resten fungerar som i dag.
+- `AI_MONITOR_SYSTEMD_UNIT` läses bara på Linux. På macOS loggar vakthunden utan etikett samma rad som förut.
 
 ### Stoppa och avinstallera
 

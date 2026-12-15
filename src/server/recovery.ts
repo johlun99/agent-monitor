@@ -23,12 +23,15 @@ export interface StallHandlerOptions {
   /** Must be spawnSync: nothing here may wait on the libuv threadpool, which is what is stuck. */
   spawn: typeof SpawnSync;
   exit: (code: number) => never;
+  /** Defaults to process.platform. The systemd unit is only used on Linux. */
+  platform?: NodeJS.Platform;
 }
 
 /**
  * What the server does when polls have stalled: ask the service manager to restart it.
  * On macOS that is launchd (`launchctl kickstart -k`: SIGTERM, then a start), driven by AI_MONITOR_LAUNCHD_LABEL.
- * On Linux it is systemd (`systemctl --user --no-block restart <unit>`), driven by AI_MONITOR_SYSTEMD_UNIT.
+ * On Linux it is systemd (`systemctl --user --no-block restart <unit>`), driven by AI_MONITOR_SYSTEMD_UNIT, which is
+ * ignored on other platforms so macOS behaves and logs exactly as before Linux support.
  * `--no-block` matters: without it spawnSync would wait while systemd stops this process.
  * Only when this process has completed a poll at least once; otherwise it just exits 1.
  * Without a label or unit, or when the request fails, it exits 1 itself (the next app start brings it back).
@@ -53,7 +56,8 @@ export function createStallHandler(o: StallHandlerOptions): () => void {
       // launchd now sends SIGTERM and starts the job again; the shutdown handler does the rest.
       return;
     }
-    const unit = o.env.AI_MONITOR_SYSTEMD_UNIT;
+    const linux = (o.platform ?? process.platform) === 'linux';
+    const unit = linux ? o.env.AI_MONITOR_SYSTEMD_UNIT : undefined;
     if (unit) {
       const r = o.spawn('systemctl', ['--user', '--no-block', 'restart', unit], { timeout: 10_000, encoding: 'utf8' });
       // systemctl runs in this unit's cgroup, so the stop it queued can SIGTERM it before it exits: a signal without an
@@ -71,7 +75,9 @@ export function createStallHandler(o: StallHandlerOptions): () => void {
       o.log(`watchdog: systemd startar om ${unit}.`);
       return;
     }
-    o.log('watchdog: varken AI_MONITOR_LAUNCHD_LABEL eller AI_MONITOR_SYSTEMD_UNIT är satt, kan inte be om omstart. Avslutar (status 1).');
+    o.log(linux
+      ? 'watchdog: varken AI_MONITOR_LAUNCHD_LABEL eller AI_MONITOR_SYSTEMD_UNIT är satt, kan inte be om omstart. Avslutar (status 1).'
+      : 'watchdog: AI_MONITOR_LAUNCHD_LABEL är inte satt, kan inte be launchd starta om. Avslutar (status 1).');
     return void o.exit(1);
   };
 }

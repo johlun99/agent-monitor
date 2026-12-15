@@ -20,9 +20,9 @@
   - `install-app.mjs`, `uninstall-app.mjs` och `stop.mjs` fick en Linux-gren. macOS-koden flyttades in i `else`
     utan andra ändringar (`git diff -w` visar bara tillagda rader).
   - `open.mjs` startar fortfarande Chrome med `open -na "Google Chrome" --args …`, utan `detached`.
-  - `recovery.ts`: launchd-grenen är oförändrad. **En känd ändring:** när varken `AI_MONITOR_LAUNCHD_LABEL` eller
-    `AI_MONITOR_SYSTEMD_UNIT` är satt (bara vid `npm start` för hand) lyder loggraden nu
-    `watchdog: varken AI_MONITOR_LAUNCHD_LABEL eller AI_MONITOR_SYSTEMD_UNIT är satt, …`.
+  - `recovery.ts`: launchd-grenen är oförändrad. `AI_MONITOR_SYSTEMD_UNIT` läses bara på Linux. Utan etikett (bara
+    vid `npm start` för hand) loggar macOS därför samma rad som på `master`:
+    `watchdog: AI_MONITOR_LAUNCHD_LABEL är inte satt, kan inte be launchd starta om. Avslutar (status 1).`
   - `vite.config.ts` har `testTimeout: 20_000`.
   - Vissa tester i `test/scripts/app-bundle.test.ts` körs nu bara på macOS (`it.runIf(onMac)` eller
     `if (!onMac) return;`). **På Macen ska de köras och passera.**
