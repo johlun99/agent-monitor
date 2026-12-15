@@ -14,6 +14,9 @@
   - Chrome-kommandot.
 - **Testat på Linux:** 889 tester passerade, och de 15 macOS-testerna var skipped. `npm run e2e-linux` passerade två
   gånger i rad. **Inget har körts på en Mac än.** Det är ditt jobb.
+- **Efter granskningsrunda 1 (2026-12-15):** steg 1–3 kördes på Macen och var gröna. Fixarna lade till tester
+  och gjorde fem Mac-tester synligt skipped på Linux. De förväntade antalen nedan gäller grenen efter fixarna. På
+  Linux väntas 892 passed och 20 skipped, men det har inte körts där än.
 - **Ändrat som rör macOS-koden:**
   - Funktioner fick en `platform`-parameter med `process.platform` som standardvärde. På macOS ger den dagens
     värden.
@@ -24,8 +27,9 @@
     vid `npm start` för hand) loggar macOS därför samma rad som på `master`:
     `watchdog: AI_MONITOR_LAUNCHD_LABEL är inte satt, kan inte be launchd starta om. Avslutar (status 1).`
   - `vite.config.ts` har `testTimeout: 20_000`.
-  - Vissa tester i `test/scripts/app-bundle.test.ts` körs nu bara på macOS (`it.runIf(onMac)` eller
-    `if (!onMac) return;`). **På Macen ska de köras och passera.**
+  - Vissa tester i `test/scripts/app-bundle.test.ts` körs nu bara på macOS: `it.runIf(onMac)` (17 st.), eller
+    `skip(!onMac, …)` mitt i testet när första delen går att köra överallt (3 st.). **På Macen ska de köras och
+    passera.**
 
 ## Regler för dig
 - **Verifiera, ändra inte.** Rör ingen kod och inga tester.
@@ -53,22 +57,35 @@ origin har Johan inte pushat än. Stoppa då och säg det.
 ### 1. Snapshoten är orörd (DoD 4)
 ```bash
 git log --oneline 6f58ab0..HEAD -- test/scripts/__snapshots__   # förväntat: ingen rad
+git diff 6f58ab0..HEAD -- test/scripts/darwin-golden.test.ts     # läs: bara de väntade ändringarna nedan
 CI=1 npx vitest run test/scripts/darwin-golden.test.ts          # CI=1: Vitest skriver inga nya snapshots
 ```
-Förväntat: inga commits efter `6f58ab0` och alla golden-tester PASS. Ett snapshotfel här är det allvarligaste
-fyndet. Rapportera diffen ordagrant.
+Förväntat:
+- Inga commits efter `6f58ab0` rör snapshotkatalogen.
+- Golden-testfilen har bara de här ändringarna sedan `6f58ab0`:
+  - anropen fick `platform: 'darwin'` eller `'darwin'` som argument;
+  - importen av `src/server/config` slutar på `.js` i stället för `.ts`;
+  - openCommand-testet jämför bara de fyra fält som fanns i den ursprungliga snapshoten (`command`, `args`, `url`,
+    `profileDir`), eftersom resultatet har fått fältet `detached`;
+  - ett nytt block, `darwin golden values with env set`, med 5 tester och bokstavliga värden från masters kod.
+
+  Allt annat, till exempel en borttagen eller försvagad `expect`, ska rapporteras.
+- Alla 15 golden-tester PASS.
+
+Ett snapshotfel här är det allvarligaste fyndet. Rapportera diffen ordagrant.
 
 ### 2. Hela sviten på macOS (DoD 5)
 ```bash
 CI=1 npm test
+CI=1 npx vitest run test/scripts/app-bundle.test.ts
 npm run typecheck
 ```
-Förväntat:
-- 0 fallerade.
-- Testerna som var skipped på Linux körs här, alltså `plutil`, `launchctl`, launchern och
-  `install-app`/`uninstall-app` i `app-bundle.test.ts`.
-- Det som är skipped på macOS ska bara vara Linux-tester (`it.runIf(onLinux)`) i `linux-app.test.ts`.
-- Kontrollera att `app-bundle.test.ts` inte har några skipped tester.
+Förväntat (räknat på Macen 2026-12-15):
+- 58 testfiler, **904 passed, 8 skipped och 0 fallerade**. Färre passed betyder att Mac-tester har försvunnit eller
+  hoppas över. Rapportera det.
+- `app-bundle.test.ts`: **67 passed och 0 skipped**, samma 67 tester som på `master`. Här körs testerna som är
+  skipped på Linux: `plutil`, `launchctl`, launchern och `install-app`/`uninstall-app`.
+- De 8 som är skipped ska alla vara Linux-tester i `linux-app.test.ts`.
 
 ### 3. Riktiga kontroller mot launchd (DoD 6)
 De använder testetiketter, temp-kataloger och en ledig port, så den riktiga appen rörs inte. Kör dem en i taget:
@@ -85,8 +102,12 @@ Förväntat: varje skript avslutar med status 0 och sin PASS-rad. Efteråt:
 Det här ersätter Johans installerade `AI Monitor.app` med grenens version. Gör det bara om steg 1–3 är gröna.
 ```bash
 npm run build
+npm run smoke                                   # förväntat: "smoke: 5 pages ok"
+npm run shots -- --theme=terminal --skip-build  # förväntat: 6 skärmbilder i shots/
 npm run install-app
 ```
+`smoke` och `shots` hittar Chrome via `chromeBinary` i `scripts/platform.mjs`, som är ny på grenen. De startar en
+egen server på en ledig port och rör inte den riktiga appen.
 Be sedan Johan att göra följande (du kan inte klicka i Docken):
 1. Starta AI Monitor från Docken. Chrome-fönstret ska öppnas och visa agenterna.
 2. Stäng fönstret och starta igen. Servern ska återanvändas, utan rad om omstart i
@@ -107,7 +128,7 @@ Avsluta med en tabell till Johan:
 | 1 | snapshot orörd + golden-tester | ✅/❌ |
 | 2 | `npm test` (antal passed/skipped) + typecheck | ✅/❌ |
 | 3 | `e2e-app preloaded`, `e2e-app fallback`, `e2e-watchdog` | ✅/❌ per skript |
-| 4 | installation + Johans fyra manuella kontroller | ✅/❌ |
+| 4 | `smoke`, `shots`, installation + Johans fyra manuella kontroller | ✅/❌ |
 
 Är allt grönt säger du till Johan att macOS-punkterna i Definition of done är uppfyllda och att grenen kan mergas
 (av Johan). Är något rött, beskriv felet enligt reglerna ovan och vänta på Johan.
