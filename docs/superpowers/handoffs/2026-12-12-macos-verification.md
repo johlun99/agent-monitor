@@ -16,7 +16,7 @@
   gånger i rad. **Inget har körts på en Mac än.** Det är ditt jobb.
 - **Efter granskningsrunda 1 (2026-12-15):** steg 1–3 kördes på Macen och var gröna. Fixarna lade till tester
   och gjorde fem Mac-tester synligt skipped på Linux. De förväntade antalen nedan gäller grenen efter fixarna. På
-  Linux väntas 892 passed och 20 skipped, men det har inte körts där än.
+  Linux väntas 894 passed och 20 skipped, men det har inte körts där än.
 - **Ändrat som rör macOS-koden:**
   - Funktioner fick en `platform`-parameter med `process.platform` som standardvärde. På macOS ger den dagens
     värden.
@@ -81,7 +81,7 @@ CI=1 npx vitest run test/scripts/app-bundle.test.ts
 npm run typecheck
 ```
 Förväntat (räknat på Macen 2026-12-15):
-- 58 testfiler, **904 passed, 8 skipped och 0 fallerade**. Färre passed betyder att Mac-tester har försvunnit eller
+- 58 testfiler, **906 passed, 8 skipped och 0 fallerade**. Färre passed betyder att Mac-tester har försvunnit eller
   hoppas över. Rapportera det.
 - `app-bundle.test.ts`: **67 passed och 0 skipped**, samma 67 tester som på `master`. Här körs testerna som är
   skipped på Linux: `plutil`, `launchctl`, launchern och `install-app`/`uninstall-app`.
