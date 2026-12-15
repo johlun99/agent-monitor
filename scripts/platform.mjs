@@ -100,9 +100,9 @@ export function realWhich(name) {
   return undefined;
 }
 
-/** The browser executable for the screenshot and smoke scripts. */
+/** The browser executable for the screenshot and smoke scripts: a lookup on Linux, the fixed Chrome path elsewhere. */
 export function chromeBinary({ platform, env, which, canExec }) {
-  if (platform === 'darwin') return MAC_CHROME;
+  if (platform !== 'linux') return MAC_CHROME;
   const found = findBrowser({ env, which, canExec });
   if (!found) throw new Error(`no Chromium-based browser found (tried ${BROWSERS.join(', ')}); set AI_MONITOR_BROWSER`);
   return found;

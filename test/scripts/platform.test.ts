@@ -123,4 +123,11 @@ describe('browser lookup', () => {
     expect(chromeBinary({ platform: 'darwin', env: {}, which })).toBe('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
     expect(() => chromeBinary({ platform: 'linux', env: {}, which: only() })).toThrow(/tried chromium, google-chrome-stable, google-chrome, brave\); set AI_MONITOR_BROWSER/);
   });
+
+  it('chromeBinary: only linux looks for a browser; every other platform keeps the fixed Chrome path, as before', () => {
+    const which = () => { throw new Error('which must not be called'); };
+    for (const platform of ['freebsd', 'win32'] as const) {
+      expect(chromeBinary({ platform, env: { AI_MONITOR_BROWSER: '/opt/b/brave' }, which })).toBe('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+    }
+  });
 });
